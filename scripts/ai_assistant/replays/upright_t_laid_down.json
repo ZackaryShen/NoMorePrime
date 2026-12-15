@@ -1,0 +1,14 @@
+[
+  {
+    "calls": [
+      { "name": "generate_model",
+        "arguments": { "name": "T handle", "object_id": "",
+          "code": "// Drawn standing on its stem, with the bar in the air: the application lays it down.\ntranslate([15, 0, 0]) cube([10, 10, 20]);\ntranslate([0, 0, 20]) cube([40, 10, 5]);\n" } },
+      { "name": "get_model_context", "arguments": {} },
+      { "name": "generate_model",
+        "arguments": { "name": "Ball", "object_id": "",
+          "code": "// No way up has a flat face: it stays as drawn, and the check says it needs supports.\nsphere(d = 24, $fn = 48);\n" } },
+      { "name": "get_model_context", "arguments": {} }
+    ]
+  }
+]

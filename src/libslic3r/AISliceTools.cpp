@@ -137,9 +137,11 @@ json compare_slices(const json& before, const json& after)
     // When the objects themselves stand lower, turned or scaled since, a lower print has lost nothing.
     const double objects = before.value("objects_height_mm", 0.) > 0. && after.value("objects_height_mm", 0.) > 0. ? change("objects_height_mm") : 0.;
     out["attention"]     = json::array();
-    // Less than a layer is rounding; more is geometry that is no longer printed. Lower objects
-    // account for their own drop, to within a few layers of rounding.
-    if (height < -0.01 && (objects > -0.01 || height < objects - 0.3)) {
+    // Compare at the summary's 0.01 mm precision. Binary subtraction can
+    // otherwise turn a one-unit drop or the 0.30 mm allowance into a warning.
+    const double print_drop  = std::round(-height * 100.);
+    const double object_drop = std::round(-objects * 100.);
+    if (print_drop > 1. && (object_drop < 1. || print_drop > object_drop + 30.)) {
         char text[64];
         std::snprintf(text, sizeof(text), "%.2f", -height);
         std::string note = std::string("The top ") + text + " mm that the previous slice printed is not printed any more";

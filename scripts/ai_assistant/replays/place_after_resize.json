@@ -1,0 +1,8 @@
+[
+  {"calls": [
+    {"name":"generate_model","arguments":{"object_id":"","name":"Box","parts":["base"],"code":"part = \"all\";\nif (part == \"base\" || part == \"all\") cube([10, 10, 2]);\n"}},
+    {"name":"get_model_context","arguments":{}},
+    {"name":"generate_model","arguments":{"object_id":"$object","name":"Box","parts":["base","lid"],"code":"part = \"all\";\nif (part == \"base\" || part == \"all\") cube([80, 80, 2]);\nif (part == \"lid\" || part == \"all\") translate([0, 0, 5]) cube([10, 10, 2]);\n"}},
+    {"name":"get_model_context","arguments":{}}
+  ]}
+]

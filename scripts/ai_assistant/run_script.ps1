@@ -7,7 +7,7 @@
 #       a button's number from 0, or words from its label; the first button when none is given.
 #   run_script.ps1 -Name <run> -TurnsFile <turns.json> [-Models ...] [-Trace] [-Gap <ms>]
 #       Runs turns written out in full. A turn made of tool calls needs no provider, costs nothing
-#       and repeats exactly: record_to_replay.pl makes such turns from a record, and replays\ has two.
+#       and repeats exactly: record_to_replay.pl makes such turns from a record, and replays\ has the ones in use.
 #
 # The run is written to build\ai_runs\<run>\record.json, and the project it leaves to result.3mf
 # beside it; summarize_run.pl prints the record as a timeline. The window is started through
@@ -16,8 +16,19 @@
 # -Limit is the time allowed in seconds, -Trace notes every project id, -Gap waits between
 # replayed calls, -Exe names another build, and -Screenshots saves pictures of the panel beside the
 # record: panel_N.png as the user sees it and panel_open_N.png with every details line opened.
+# -Width gives the panel that width in DIP for the run (340 is its narrowest); the record then names, as clipped
+# events, whatever reached past the edge of the transcript when the pictures were taken.
+# -Model names another model of the saved provider for this run alone, as that provider writes it; the
+# application's own setting is left as it is, and the record names the model that answered.
+# -RiskCheck lets the slicer read the objects' features in the background, as it does for a user, so that
+# its own print-risk warning comes up; a replayed call {"risk": "read"} waits for that, {"risk": "open"} is the
+# warning's link (its card comes at the end of the turn) and {"risk": "confirm"} or {"risk": "not_now"} answer the card.
+# A replayed call {"discard": "last"} presses Discard on the newest card of a generated design, {"discard": n} on the nth from 0.
+# In a replayed call's arguments "$part" is the first part of the plate's first object and "$last_part" its last; a call
+# with "stop_after_ms" beside its name has Stop pressed on it that long after it starts, and ends its turn;
+# with -Screenshots a picture of the panel is taken just before (<prefix>_working_<turn>).
 param([string]$Name, [string[]]$Prompts = @(), [string[]]$Models = @(), [string]$Project = '', [string[]]$Answers = @(), [string]$Scope = '',
-      [int]$Limit = 1500, [switch]$Apply, [switch]$Dismiss, [switch]$NoSave, [string]$TurnsFile = '', [switch]$Trace, [int]$Gap = 0, [string]$Exe = '', [switch]$Screenshots)
+      [int]$Limit = 1500, [switch]$Apply, [switch]$Dismiss, [switch]$NoSave, [string]$TurnsFile = '', [switch]$Trace, [int]$Gap = 0, [string]$Exe = '', [switch]$Screenshots, [int]$Width = 0, [switch]$RiskCheck, [string]$Model = '')
 
 $root = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 if (-not $Exe) { $Exe = Join-Path $root 'build\src\Release\snapmaker-orca.exe' }
@@ -25,6 +36,8 @@ $dir  = Join-Path (Join-Path $root 'build\ai_runs') $Name
 New-Item -ItemType Directory -Force -Path $dir | Out-Null
 $record = Join-Path $dir 'record.json'
 if (Test-Path $record) { Remove-Item $record -Force -Confirm:$false }
+# Pictures of an earlier run under this name would be mistaken for this run's.
+Get-ChildItem -Path $dir -Filter 'panel*.png' -File | Remove-Item -Force -Confirm:$false
 
 $turns = @()
 for ($i = 0; $i -lt $Prompts.Count; $i++) {
@@ -43,6 +56,9 @@ if ($Dismiss)          { $script.dismiss = $true }
 if ($Trace)            { $script.trace_ids = $true }
 if ($Gap -gt 0)        { $script.call_gap_ms = $Gap }
 if ($Screenshots)      { $script.screenshots = (Join-Path $dir 'panel') }
+if ($Width -gt 0)      { $script.panel_width_dip = $Width }
+if ($RiskCheck)        { $script.risk_check = $true }
+if ($Model)            { $script.model = $Model }
 if (-not $NoSave)      { $script.save_project = (Join-Path $dir 'result.3mf') }
 $scriptPath = Join-Path $dir 'script.json'
 if ($TurnsFile) { $script.turns = '@@TURNS@@' } elseif ($turns.Count -eq 0) { "${Name}: give -Prompts or -TurnsFile"; exit 1 }

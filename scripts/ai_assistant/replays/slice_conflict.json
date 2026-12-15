@@ -1,0 +1,18 @@
+[
+  {
+    "calls": [
+      {
+        "name": "slice_plate",
+        "arguments": {}
+      },
+      {
+        "name": "get_slice_context",
+        "arguments": {}
+      },
+      {
+        "name": "slice_plate",
+        "arguments": {}
+      }
+    ]
+  }
+]

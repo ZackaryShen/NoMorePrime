@@ -1,0 +1,35 @@
+[
+  {
+    "answers": [0],
+    "calls": [
+      { "say": "这个模型的悬垂角度超过了45度，需要开启支撑才能保证打印质量。建议使用树状支撑（tree(auto)），并把support_threshold_angle设置为30度；同时把max_bridge_length设为10mm。\n\n## 需要注意的地方\n\n- 支撑会在模型底面留下痕迹，打印完成后需要手动拆除并打磨。\n- 打印时间预计增加约1小时20分钟，耗材增加约15克。\n- 设置项`support_interface_bottom_layers_extra_spacing_for_the_test`很长，也应该换行。\n\n| 设置 | 之前 | 现在 | 原因 |\n|---|---|---|---|\n| 开启支撑 | 关 | **开** | 悬垂部分没有任何东西托住，直接打印会下垂 |\n| 支撑类型 | 普通(自动) | **树状(自动)** | 树状支撑更容易拆除，留下的痕迹更少 |\n\n```\n; 这是一段带有中文注释的G-code示例，用来检查代码块里的换行是否正确\nM104 S220 ; 设置喷嘴温度\n```\n\nA long address: https://wiki.snapmaker.com/en/snapmaker_orca/print_settings/support/a_very_long_page_name_that_does_not_fit_on_one_line" },
+      { "name": "get_model_features", "arguments": { "object_id": "$object" } },
+      { "name": "get_print_context", "arguments": { "object_id": "$object" } },
+      { "name": "propose_settings",
+        "arguments": { "schema_version": 2, "context_id": "$settings", "object_id": "$object", "outcome": "propose_changes",
+          "explanation": "为这个物体开启树状支撑，因为它有一段悬空的臂，没有支撑会下垂变形。",
+          "changes": [
+            { "key": "enable_support", "value": true, "why": "悬垂部分的角度比支撑阈值角度更陡，而且下面没有任何东西托住，所以必须开启支撑才能打印出来。", "basis": "user_request", "reference": "请帮我开启支撑", "impact": "large" },
+            { "key": "support_type", "value": "tree(auto)", "why": "树状支撑只在需要的地方接触模型，拆除更容易，表面留下的痕迹也更少。", "basis": "user_request", "reference": "请帮我开启支撑", "impact": "medium" },
+            { "key": "max_bridge_length", "value": 10, "why": "超过10毫米的桥接没有支撑会明显下垂，所以让更长的桥接也得到支撑。", "basis": "user_request", "reference": "请帮我开启支撑", "impact": "small" }
+          ] } },
+      { "name": "ask_user",
+        "arguments": { "question": "支撑会在接触的表面留下痕迹。您希望哪一面保持干净、不留支撑痕迹呢？这个决定会影响模型的摆放方向。",
+          "options": [
+            { "label": "保持顶面干净（推荐的做法）",
+              "gain": "顶面不会有任何支撑痕迹，外观最好，适合展示用的模型。",
+              "cost": "底面会留下支撑痕迹，打印完成后需要打磨处理一下才能变得平整。",
+              "setting_keys": ["enable_support", "support_threshold_angle"] },
+            { "label": "保持底面干净",
+              "gain": "底面平整光滑，没有任何痕迹。",
+              "cost": "需要把模型翻转过来打印，顶面的细节可能会受到一些影响。" }
+          ] } },
+      { "name": "show_in_app",
+        "arguments": { "title": "在哪里可以找到支撑相关的设置项",
+          "steps": [
+            { "kind": "setting", "id": "enable_support", "text": "在这里开启或关闭支撑。开启之后，下面还会出现更多和支撑有关的设置项。" },
+            { "kind": "setting", "id": "support_threshold_angle", "text": "这个角度决定了多陡的悬垂需要支撑，数值越大生成的支撑就越多。" }
+          ] } }
+    ]
+  }
+]

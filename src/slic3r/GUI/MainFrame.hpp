@@ -210,6 +210,8 @@ public:
     bool is_ai_print_assistant_shown() const;
     // Opens the print assistant and runs a conversation from a script file.
     void run_ai_print_assistant_script(const std::string& path);
+    // Opens the assistant panel on the card that fixes this object's print risks.
+    void show_ai_print_risk(const std::string& object_id);
     ~MainFrame() = default;
 
     //BBS GUI refactor

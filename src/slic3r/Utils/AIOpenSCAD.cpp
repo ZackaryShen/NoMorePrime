@@ -1,4 +1,5 @@
 #include "AIOpenSCAD.hpp"
+#include "libslic3r/AIDesignLibrary.hpp"
 #include "libslic3r/AIGeneratedModel.hpp"
 
 #include <chrono>
@@ -168,8 +169,9 @@ fs::path find_openscad()
     return bp::search_path("openscad");
 }
 
-OpenSCADRun::OpenSCADRun(std::string code, fs::path openscad)
-    : m_openscad(std::move(openscad)), m_thread([this, code = std::move(code)] { run(code); })
+OpenSCADRun::OpenSCADRun(std::string code, fs::path openscad, std::optional<double> support_angle_deg, bool render_view)
+    : m_openscad(std::move(openscad)), m_support_angle(support_angle_deg), m_render_view(render_view),
+      m_thread([this, code = std::move(code)] { run(code); })
 {}
 
 OpenSCADRun::~OpenSCADRun()
@@ -198,14 +200,14 @@ void OpenSCADRun::run(const std::string& code)
                                      "code. Use the native model tools instead.");
         directory = fs::temp_directory_path() / "snapmaker-orca-openscad" / fs::unique_path("%%%%-%%%%-%%%%-%%%%");
         fs::create_directories(directory);
-        write_file(directory / "model.scad", code);
+        check_openscad_code(code);
+        write_file(directory / "model.scad", with_design_components(code));
         std::string log;
         const int status = execute(openscad, {"-o", "model.stl", "--summary", "geometry", "--summary-file", "summary.json", "model.scad"},
                                    directory, BUILD_TIME_LIMIT, m_cancel, log);
         result.messages    = openscad_messages(log, directory.generic_string());
         if (status != 0 || !fs::exists(directory / "model.stl"))
-            throw std::runtime_error("OpenSCAD could not build the model. Fix the code using openscad_output and call generate_model "
-                                     "again.");
+            throw std::runtime_error("OpenSCAD could not build the model. Fix the code using openscad_output and make the call again.");
         if (fs::file_size(directory / "model.stl") > 512 * 1024 * 1024)
             throw std::runtime_error("The model is too detailed. Lower $fn or simplify the design.");
         if (!result.mesh.ReadSTLFile((directory / "model.stl").string().c_str(), true))
@@ -215,8 +217,8 @@ void OpenSCADRun::run(const std::string& code)
         } catch (const std::exception&) {
             result.summary = nlohmann::json::object();
         }
-        // A rendered view of the mesh as imported. It needs OpenGL, so it is optional.
-        try {
+        // DesignBuild renders a single sheet from all the checked meshes instead.
+        if (m_render_view) try {
             write_file(directory / "view.scad", "import(\"model.stl\");\n");
             std::string view_log;
             if (execute(openscad,
@@ -232,13 +234,18 @@ void OpenSCADRun::run(const std::string& code)
                 throw;
             result.view_png_base64.clear();
         }
+        if (m_support_angle) {
+            const auto began   = Clock::now();
+            result.way         = best_orientation(result.mesh.its, *m_support_angle, true, [this] { return m_cancel.load(); });
+            result.way_seconds = std::chrono::duration<double>(Clock::now() - began).count();
+        }
         result.ok = true;
     } catch (const std::exception& error) {
         result.ok    = false;
         result.error = error.what();
         result.mesh  = TriangleMesh();
     }
-    result.seconds = std::chrono::duration<double>(Clock::now() - start).count();
+    result.seconds = std::chrono::duration<double>(Clock::now() - start).count() - result.way_seconds;
     if (!directory.empty()) {
         // Windows keeps OpenSCAD's log locked for a moment after the process exits.
         boost::system::error_code error;

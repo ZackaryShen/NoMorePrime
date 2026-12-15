@@ -4,8 +4,11 @@
 #include <cctype>
 #include <iterator>
 #include <regex>
+#include <set>
 #include <stdexcept>
 #include <vector>
+#include <boost/asio/ip/address.hpp>
+#include <openssl/rand.h>
 #include <openssl/sha.h>
 
 namespace Slic3r::AIPrintAssistant {
@@ -87,18 +90,28 @@ nlohmann::json image_context(const std::vector<ImageInput>& images)
     return result;
 }
 
+static constexpr char ROUTED_DEEPSEEK_FLASH[] = "deepseek/deepseek-v4.1-flash-1017";
+
+bool supports_reasoning_recovery(Provider provider, const std::string& model)
+{
+    return provider == Provider::OpenRouter && model == ROUTED_DEEPSEEK_FLASH;
+}
+
 ProviderInfo provider_info(Provider provider)
 {
     switch (provider) {
-    case Provider::OpenRouter: return {"OpenRouter", "https://openrouter.ai/api/v1/chat/completions", "deepseek/deepseek-v4.1-flash-1017"};
+    case Provider::OpenRouter: return {"OpenRouter", "https://openrouter.ai/api/v1/chat/completions", ROUTED_DEEPSEEK_FLASH};
     case Provider::Anthropic: return {"Anthropic", "https://api.anthropic.com/v1/messages", "claude-sonnet-5-5"};
     case Provider::BigModel: return {"BigModel", "https://open.bigmodel.cn/api/paas/v4/chat/completions", "glm-5.3-flash"};
     case Provider::BigModelCodingPlan:
         return {"BigModel (Coding Plan)", "https://open.bigmodel.cn/api/coding/paas/v4/chat/completions", "glm-5.3-flash"};
     case Provider::DeepSeek: return {"DeepSeek", "https://api.deepseek.com/chat/completions", "deepseek-flash"};
+    case Provider::Qwen: return {"Qwen", "https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions", "qwen-plus"};
+    case Provider::Kimi: return {"Kimi", "https://api.moonshot.cn/v1/chat/completions", "kimi-k3.1-pro"};
     // Plain HTTP on the company network, as the gateway is published. It serves
     // deepseek-v4-pro, deepseek-flash, glm-5.3 and glm-5.3-flash.
     case Provider::Gateway: return {"Snapmaker AI Gateway", "http://ai-gateway.s.com/v1/chat/completions", "deepseek-flash"};
+    case Provider::Custom: return {"Custom", "", ""}; // Endpoint and model belong to the selected profile.
     }
     throw std::runtime_error("Unknown assistant provider.");
 }
@@ -120,22 +133,193 @@ const char* provider_id(Provider provider)
     case Provider::BigModel: return "bigmodel";
     case Provider::BigModelCodingPlan: return "bigmodel_coding_plan";
     case Provider::DeepSeek: return "deepseek";
+    case Provider::Qwen: return "qwen";
+    case Provider::Kimi: return "kimi";
     case Provider::Gateway: return "snapmaker_gateway";
+    case Provider::Custom: return "custom";
     }
     throw std::runtime_error("Unknown assistant provider.");
 }
 
 void validate_model_id(Provider provider, const std::string& model)
 {
-    // The ID goes into the request body and the settings file; OpenRouter's has a vendor prefix.
-    if (model.empty() || model.size() > 128 ||
-        !std::all_of(model.begin(), model.end(),
-                     [provider](unsigned char ch) {
+    if (provider == Provider::Custom) {
+        static const std::regex id(R"([a-zA-Z0-9_][a-zA-Z0-9_.-]*(?:/[a-zA-Z0-9_][a-zA-Z0-9_.-]*)*)"
+                                   R"((?::[a-zA-Z0-9_][a-zA-Z0-9_.-]*)?)");
+        if (model.size() > 128 || !std::regex_match(model, id))
+            throw std::runtime_error("Enter a model ID such as model-name or vendor/model:tag.");
+        return;
+    }
+    // The ID goes into the request body and the settings file; OpenRouter's has a vendor prefix, and
+    // its aliases that follow a vendor's newest model start with a tilde: ~google/gemini-hydrogen-latest.
+    const bool        openrouter = provider == Provider::OpenRouter;
+    const std::string id         = openrouter && !model.empty() && model.front() == '~' ? model.substr(1) : model;
+    if (id.empty() || model.size() > 128 ||
+        !std::all_of(id.begin(), id.end(),
+                     [openrouter](unsigned char ch) {
                          return (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9') || ch == '-' ||
-                                ch == '_' || ch == '.' || (provider == Provider::OpenRouter && (ch == '/' || ch == ':'));
+                                ch == '_' || ch == '.' || (openrouter && (ch == '/' || ch == ':'));
                      }) ||
-        (provider == Provider::OpenRouter && (model.find('/') == std::string::npos || model.front() == '/' || model.back() == '/')))
+        (openrouter && (id.find('/') == std::string::npos || id.front() == '/' || id.back() == '/')))
         throw std::runtime_error(std::string("Enter a valid ") + provider_info(provider).name + " model ID.");
+}
+
+std::string new_custom_provider_id()
+{
+    unsigned char bytes[16];
+    if (RAND_bytes(bytes, sizeof(bytes)) != 1)
+        throw std::runtime_error("Could not create a custom provider ID.");
+    constexpr char hex[] = "0123456789abcdef";
+    std::string    id = "custom_";
+    for (auto byte : bytes) {
+        id += hex[byte >> 4];
+        id += hex[byte & 15];
+    }
+    return id;
+}
+
+namespace {
+constexpr size_t MAX_CUSTOM_PROVIDERS = 64;
+
+std::string lower_ascii(std::string value)
+{
+    for (char& ch : value)
+        if (ch >= 'A' && ch <= 'Z')
+            ch += 'a' - 'A';
+    return value;
+}
+
+struct Endpoint
+{
+    std::string url;
+    bool        local;
+};
+
+Endpoint parse_endpoint(const std::string& text)
+{
+    // Restrict the authority and path before normalization. No userinfo,
+    // query, fragment, escape sequences or ambiguous path separators.
+    static const std::regex url(R"((https?)://(\[[0-9a-f:.]+\]|[a-z0-9.-]{1,253})(?::([0-9]{1,5}))?(/[a-z0-9_./~-]*)?)",
+                                std::regex::icase);
+    std::smatch match;
+    if (text.size() > 2048 || !std::regex_match(text, match, url))
+        throw std::runtime_error("Enter an HTTPS API base or Chat Completions URL without credentials, query or fragment.");
+    const auto scheme = lower_ascii(match[1].str());
+    auto       host   = lower_ascii(match[2].str());
+    if (host.front() == '[' || host.find_first_not_of("0123456789.") == std::string::npos) {
+        boost::system::error_code error;
+        const bool ipv6 = host.front() == '[';
+        const auto ip = boost::asio::ip::make_address(ipv6 ? host.substr(1, host.size() - 2) : host, error);
+        // Some Windows parsers accept shorthand and octal IPv4 addresses.
+        if (error || ip.is_v6() != ipv6 || (!ipv6 && host != ip.to_string()))
+            throw std::runtime_error("Invalid provider IP address.");
+        host = ipv6 ? "[" + ip.to_string() + "]" : ip.to_string();
+    } else {
+        for (size_t start = 0;;) {
+            const auto end = host.find('.', start);
+            const auto label = host.substr(start, end - start);
+            if (label.empty() || label.size() > 63 || label.front() == '-' || label.back() == '-')
+                throw std::runtime_error("Invalid provider host name.");
+            if (end == std::string::npos)
+                break;
+            start = end + 1;
+        }
+    }
+    const bool local = host == "localhost" || host == "127.0.0.1" || host == "[::1]";
+    if (scheme != "https" && !local)
+        throw std::runtime_error("HTTP is available only for localhost, 127.0.0.1 or [::1].");
+    if (match[3].matched) {
+        const int port = std::stoi(match[3].str());
+        if (port == 0 || port > 65535)
+            throw std::runtime_error("The API port must be between 1 and 65535.");
+        if (port != (scheme == "https" ? 443 : 80))
+            host += ":" + std::to_string(port);
+    }
+    std::string path = match[4].str();
+    while (!path.empty() && path.back() == '/')
+        path.pop_back();
+    if (path.find("//") != std::string::npos || (path + "/").find("/./") != std::string::npos ||
+        (path + "/").find("/../") != std::string::npos)
+        throw std::runtime_error("Remove empty or relative segments from the API path.");
+    if (path.empty())
+        path = "/v1";
+    const std::string suffix = "/chat/completions";
+    if (path.size() < suffix.size() || path.compare(path.size() - suffix.size(), suffix.size(), suffix) != 0)
+        path += suffix;
+    auto result = scheme + "://" + host + path;
+    if (result.size() > 2048)
+        throw std::runtime_error("The API endpoint exceeds 2048 bytes.");
+    return {result, local};
+}
+
+void validate_profiles(std::vector<CustomProvider>& profiles)
+{
+    if (profiles.size() > MAX_CUSTOM_PROVIDERS)
+        throw std::runtime_error("Save at most 64 custom providers.");
+    std::set<std::string> ids, names;
+    // Freeze the original reserved names. Adding a preset must never invalidate
+    // previously saved profiles. Custom entries have a distinct label in the UI.
+    for (const auto route : {Provider::Gateway, Provider::OpenRouter, Provider::Anthropic, Provider::BigModel,
+                             Provider::BigModelCodingPlan, Provider::DeepSeek}) {
+        names.insert(lower_ascii(provider_info(route).name));
+        names.insert(provider_id(route));
+    }
+    names.insert(provider_id(Provider::Custom));
+    for (auto& profile : profiles) {
+        const auto& id = profile.id;
+        if (id.size() != 39 || id.compare(0, 7, "custom_") != 0 || id.find_first_not_of("0123456789abcdef", 7) != std::string::npos ||
+            !ids.insert(id).second)
+            throw std::runtime_error("Invalid or duplicate custom provider ID.");
+        const auto& name = profile.name;
+        if (name.empty() || name.size() > 256 || name.front() == ' ' || name.back() == ' ' ||
+            std::any_of(name.begin(), name.end(), [](unsigned char ch) { return ch < 32 || ch == 127; }) ||
+            std::count_if(name.begin(), name.end(), [](unsigned char ch) { return (ch & 0xc0) != 0x80; }) > 64)
+            throw std::runtime_error("Use a provider name of 1 to 64 characters without surrounding spaces or control characters.");
+        if (!names.insert(lower_ascii(name)).second)
+            throw std::runtime_error("A provider with that name already exists.");
+        profile.endpoint = custom_endpoint(profile.endpoint);
+        validate_model_id(Provider::Custom, profile.model);
+    }
+}
+} // namespace
+
+std::string custom_endpoint(const std::string& url) { return parse_endpoint(url).url; }
+
+bool custom_key_optional(const std::string& endpoint)
+{
+    try {
+        return parse_endpoint(endpoint).local;
+    } catch (const std::runtime_error&) {
+        return false;
+    }
+}
+
+std::vector<CustomProvider> parse_custom_providers(const std::string& text)
+{
+    if (text.empty())
+        return {};
+    const auto entries = parse_json(text, 256 * 1024);
+    if (!entries.is_array() || entries.size() > MAX_CUSTOM_PROVIDERS)
+        throw std::runtime_error("Invalid custom provider list.");
+    std::vector<CustomProvider> profiles;
+    for (const auto& entry : entries) {
+        for (const auto* key : {"id", "name", "endpoint", "model"})
+            if (entry.size() != 4 || !entry.contains(key) || !entry.at(key).is_string())
+                throw std::runtime_error("Each custom provider requires an ID, name, endpoint and model.");
+        profiles.push_back({entry.at("id"), entry.at("name"), entry.at("endpoint"), entry.at("model")});
+    }
+    validate_profiles(profiles);
+    return profiles;
+}
+
+std::string serialize_custom_providers(const std::vector<CustomProvider>& profiles)
+{
+    auto normalized = profiles;
+    validate_profiles(normalized);
+    auto entries = nlohmann::json::array();
+    for (const auto& profile : normalized)
+        entries.push_back({{"id", profile.id}, {"name", profile.name}, {"endpoint", profile.endpoint}, {"model", profile.model}});
+    return entries.dump();
 }
 
 std::string provider_error(
@@ -238,8 +422,9 @@ bool retryable_stream_error(const nlohmann::json& event)
     for (const auto* error : errors) {
         if (!error->is_object())
             continue;
-        const auto type = error->value("type", "");
-        if (type == "overloaded_error" || type == "api_error" || type == "rate_limit_error" || type == "timeout_error")
+        const auto type = error->find("type");
+        if (type != error->end() && (*type == "overloaded_error" || *type == "api_error" || *type == "rate_limit_error" ||
+                                     *type == "timeout_error"))
             return true;
         const auto code = error->contains("code") && (*error)["code"].is_number_integer() ? (*error)["code"].get<long long>() : 0;
         if (code >= 100 && code < 600 && retryable_status(unsigned(code)))
@@ -250,11 +435,12 @@ bool retryable_stream_error(const nlohmann::json& event)
 
 int retry_delay_seconds(int attempt, const std::string& headers)
 {
-    // Headers accumulate across redirects; the last Retry-After is the final response's.
-    static const std::regex retry_after(R"((?:^|\n)retry-after:[ \t]*(\d{1,6})[ \t]*\r?(?:\n|$))", std::regex::icase);
+    // Curl can concatenate several responses. A new status line clears any
+    // delay from a redirect, even when the final response has no Retry-After.
+    static const std::regex retry_after(R"((?:^|\n)(?:HTTP/|retry-after:[ \t]*(\d{1,6})[ \t]*\r?(?=\n|$)))", std::regex::icase);
     int  seconds = -1;
     for (std::sregex_iterator it(headers.begin(), headers.end(), retry_after), end; it != end; ++it)
-        seconds = std::stoi((*it)[1].str());
+        seconds = (*it)[1].matched ? std::stoi((*it)[1].str()) : -1;
     if (seconds >= 0)
         return std::clamp(seconds, 1, 60);
     static constexpr int delays[] = {2, 5, 15};

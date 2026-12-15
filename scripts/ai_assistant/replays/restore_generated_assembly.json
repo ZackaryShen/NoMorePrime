@@ -1,0 +1,16 @@
+[
+  {"calls": [
+    {"name":"generate_model","arguments":{"object_id":"","name":"Case","parts":["base","lid"],"code":"part = \"all\";\nif (part == \"base\" || part == \"all\") cube([20, 20, 2]);\nif (part == \"lid\" || part == \"all\") translate([0,0,8]) cube([15, 15, 2]);\n"}},
+    {"name":"get_model_context","arguments":{}}
+  ]},
+  {"calls": [
+    {"name":"propose_model_operation","arguments":{"context_id":"$model","object_id":"$object","volume_id":"","operation":"add_primitive","parameters":{"shape":"cylinder","type":"part","name":"Extra","size_mm":[3,3,2]}}},
+    {"name":"get_model_context","arguments":{}}
+  ]},
+  {"calls": [
+    {"name":"generate_model","arguments":{"object_id":"$object","name":"Case","parts":["lid"],"code":"part = \"all\";\nif (part == \"lid\" || part == \"all\") translate([0,0,8]) cube([15, 15, 2]);\n"}},
+    {"name":"get_model_context","arguments":{}},
+    {"discard":"last"},
+    {"name":"get_model_context","arguments":{}}
+  ]}
+]

@@ -951,6 +951,8 @@ public:
     void                center_geometry_after_creation(bool update_source_offset = true);
 
     void                calculate_convex_hull();
+    // A hull worked out elsewhere, for instance on a worker thread, for the mesh this volume has now.
+    void                set_convex_hull(std::shared_ptr<const TriangleMesh> hull) { m_convex_hull = std::move(hull); m_convex_hull_2d.clear(); }
     const TriangleMesh& get_convex_hull() const;
     const std::shared_ptr<const TriangleMesh>& get_convex_hull_shared_ptr() const { return m_convex_hull; }
     //BBS: add convex_hell_2d related logic

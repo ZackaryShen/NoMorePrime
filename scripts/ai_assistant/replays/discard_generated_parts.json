@@ -1,0 +1,28 @@
+[
+  {
+    "calls": [
+      { "name": "generate_model",
+        "arguments": { "name": "Case", "object_id": "", "parts": ["box", "lid"],
+          "code": "part = \"all\";\nmodule box() { difference() { cube([40, 30, 20]); translate([2, 2, 2]) cube([36, 26, 20]); } }\nmodule lid() { cube([40, 30, 2]); }\nif (part == \"box\") box();\nif (part == \"lid\") lid();\nif (part == \"all\") { box(); translate([0, 0, 30]) lid(); }\n" } },
+      { "name": "edit_model_code",
+        "arguments": { "object_id": "$object", "parts": ["box", "lid", "peg"],
+          "edits": [
+            { "old": "module lid() { cube([40, 30, 2]); }", "new": "module lid() { cube([40, 30, 3]); }\nmodule peg() { cylinder(d = 4, h = 6, $fn = 24); }" },
+            { "old": "if (part == \"lid\") lid();", "new": "if (part == \"lid\") lid();\nif (part == \"peg\") peg();" } ] } },
+      { "discard": "last" },
+      { "name": "get_model_context", "arguments": {} },
+      { "name": "get_model_source", "arguments": { "object_id": "$object" } },
+      { "name": "generate_model",
+        "arguments": { "name": "Clips", "object_id": "", "parts": ["a", "b"],
+          "code": "part = \"all\";\nif (part == \"a\" || part == \"all\") cube([12, 6, 3]);\nif (part == \"b\" || part == \"all\") translate([20, 0, 0]) cube([8, 8, 3]);\n" } },
+      { "discard": "last" },
+      { "name": "edit_model_code",
+        "arguments": { "object_id": "$object", "parts": ["box"],
+          "edits": [ { "old": "if (part == \"lid\") lid();\n", "new": "" } ] } },
+      { "name": "get_model_context", "arguments": {} },
+      { "discard": "last" },
+      { "name": "get_model_context", "arguments": {} },
+      { "discard": 0 }
+    ]
+  }
+]

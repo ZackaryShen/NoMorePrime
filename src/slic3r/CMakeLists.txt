@@ -644,6 +644,8 @@ set(SLIC3R_GUI_SOURCES
     Utils/AIPrintAssistantChat.hpp
     Utils/AIOpenSCAD.cpp
     Utils/AIOpenSCAD.hpp
+    Utils/AIDesignBuild.cpp
+    Utils/AIDesignBuild.hpp
     Utils/AIPrintAssistantCredentials.cpp
     Utils/AIPrintAssistantCredentials.hpp
     Utils/AIChatMarkdown.cpp

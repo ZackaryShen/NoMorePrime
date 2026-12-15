@@ -1,12 +1,12 @@
 # AI assistant function inventory
 
-Draft for product review and process-test planning. Baseline: the current working tree on 28 October 2026, including the DeepSeek, credential-persistence and global-preset changes. This is an implementation inventory, not a statement that every function has completed end-to-end or physical-printer validation.
+Draft for product review and process-test planning. The provider and MCP entries have been updated since the October 2026 baseline. End-to-end and physical-printer validation vary by function.
 
 Companion document: [Proposed process-test scope: effectiveness of print recommendations](AI-Assistant-Test-Scope.md).
 
 ## 1. Project Introduction
 
-The assistant is a conversational interface inside Snorca/Snapmaker Orca for understanding an FFF printing project, editing supported models and settings, and explaining an existing slice. It connects to an external AI provider. The model requests actions through a fixed tool interface; local application code checks targets, types, ranges and project freshness before changing anything.
+The assistant is a conversational interface inside Snorca/Snapmaker Orca for understanding an FFF printing project, editing supported models and settings, and explaining an existing slice. It connects to a hosted or local AI service. The model requests actions through a fixed tool interface; local application code checks targets, types, ranges and project freshness before changing anything.
 
 “Project Introduction” here covers the product overview and project entry/context. Opening, importing, saving and exporting ordinary projects remain native slicer workflows; they are not assistant file-management tools.
 
@@ -15,13 +15,19 @@ The assistant is a conversational interface inside Snorca/Snapmaker Orca for und
 | ID | Offered function | Capability boundary |
 | --- | --- | --- |
 | P01 | Open the assistant sidebar from the sparkle tab on the right edge of the 3D view (Prepare and Preview); hide it with its close button and resize it by its left edge. | Hiding cancels an active request and retains the conversation in memory. |
-| P02 | Natural-language requests, follow-up questions, streamed answers and a new conversation. | Conversation history is session-only. Provider/model changes start a new conversation. |
+| P02 | Natural-language requests, follow-up questions, streamed answers and a new conversation. | Chat text is saved locally and can be reopened after a restart. Attachments and prior approvals are excluded from history. Saving a different model, endpoint or provider starts a new chat, even if the new provider uses the same model ID. |
 | P03 | Attach, preview and remove PNG/JPEG images; retain sent images in conversation context. | Up to four attachments per message. No automatic viewport capture, camera access or video analysis. The selected model must support images. |
-| P04 | Choose the Snapmaker AI Gateway, OpenRouter, Anthropic, official DeepSeek, BigModel or BigModel Coding Plan; edit the model ID and view the fixed endpoint. | Access depends on the provider account and model capabilities. A model ID does not change the selected endpoint or billing route. |
-| P05 | Save and restore provider, per-provider model and API key; replace or clear a saved key. | Keys use the OS credential store, separated by provider and application data directory. Availability depends on the platform build and credential service. Chat is not persisted. |
+| P04 | Choose a saved custom provider or one of eight built-ins (Snapmaker AI Gateway, OpenRouter, Anthropic, DeepSeek, BigModel, BigModel Coding Plan, Qwen and Kimi). | Built-in endpoints are fixed. Each provider has an editable model ID. |
+| P05 | Save the provider and model, replace a key or clear it and choose **Save**. | The OS credential store separates keys by data directory and provider. Custom keys also depend on the normalized endpoint. Editing that endpoint clears the loaded key and disables generated design views. |
 | P06 | Inspect model/object/part/instance IDs, names, dimensions, transforms, plate membership, active-plate bounds, text and available physical/mixed filaments. | Context is structured data, not a transmitted mesh or rendered image. Settings tools target active-plate objects. Ambiguous intent still needs clarification. |
 | P07 | Show tool activity and edit summaries; stop a request; review a cumulative preview using Apply changes, Dismiss and Revert changes. | Automatic edits are already visible in the project before Apply. Apply accepts them; it does not execute them again. Later manual edits end the preview, keep both sets of changes and show "Changed manually"; the chat continues from the current project. |
 | P08 | Export public assistant context and schemas, and import an offline proposal through Settings > Developer tools. | Intended for diagnostics and repeatable tests. Proposal import uses the same local validation and preview path; this is not ordinary project import/export. |
+| P09 | Use [Assistant > Settings > Add provider](AI-Print-Assistant.md#add-a-custom-provider) to configure an OpenAI-compatible Chat Completions profile. Both additions and removals require **Save**. | Requires streaming and tool calls. Custom requests omit provider-specific options. HTTPS and a Bearer key are required except on loopback (`localhost`, `127.0.0.1`, `[::1]`). |
+| P09a | Use 101 commands shared by built-in chat and MCP. MCP also offers `preview_resolve`. | Normal chat exposes 20 core tools, three discovery tools and up to eight relevant commands. Specialized design steps retain their smaller tool sets. See [tool risks and approvals](AI-Assistant-Tool-Risks.md). |
+| P10 | On Windows, use **Assistant settings → Set up MCP** to register a [local agent](AI-Assistant-MCP.md). Grant access with **Enable MCP**. | Native stdio and optional authenticated loopback HTTP. No slicer API key required. Enabling MCP discards unsaved provider edits. Disabling ends access and keeps completed changes. |
+| P10a | For Codex or Claude Code, use **Show recommended permissions** and **Copy permissions** to [merge client rules](AI-Assistant-MCP.md#recommended-client-permissions). | Setup displays suggestions after registration. Users merge the rules themselves. Client policy and automatic review affect whether a prompt appears. |
+| P10b | Inspect the [MCP risk level](AI-Assistant-Tool-Risks.md#mcp-risk-levels) and effect in `tool_list` or `tool_describe`. | The 102 commands include 36 high and 15 critical tools marked sensitive. For ambiguous destructive requests, the instructions tell the agent to ask in its own chat and wait, even in auto mode. |
+| P11 | Select Read-only, Ask first, Approve for me or Full access from the composer. | [Advanced tool permissions](AI-Assistant-MCP.md#tool-permissions) offers separate chat and MCP modes and shared blocks. Fresh chat defaults to Approve for me. MCP delegates approvals to its client unless Read-only is selected. Chat Full access lasts one session. |
 
 The default provider is the Snapmaker AI Gateway, the company's internal gateway, with `deepseek-flash`; it is reachable only on the company network. The direct DeepSeek connection also defaults to `deepseek-flash`; model defaults are configurable and may change with provider availability.
 
@@ -58,15 +64,25 @@ The following 20 operations are exposed through `propose_model_operation` and ca
 | M20 | `add_feature_modifier` | Add a modifier volume around one feature, several, or every feature of one or more kinds from `get_model_features`, grown by a margin: a stack of prisms fitted to the solid it holds (`mesh`), or the bounding box (`box`). Its settings apply only inside it; the result gives the length of its cut through solid material and names the wall settings that cut would split. Wall settings the slicer reads once per layer are refused. Requires a current feature report for the object. With `type` `support_blocker` it places a support blocker instead, which takes no settings: on an overhang the `mesh` shape covers the whole underside the supports would hold up there, and the result gives that area. |
 | M21 | `set_modifier_settings` | Change or remove settings of an existing modifier volume, under the same rules for wall settings. |
 
-Automatic boolean, simplify, cut, add-text and edit-text operations reject objects exceeding 500,000 triangles. Other limits and parameter types come from the operation schema. Modifier settings accept per-region keys only (walls, infill, speeds and similar), validated over the object's settings; a single value fills a per-extruder setting. Layer height and other object-wide settings cannot vary inside a modifier.
+Simplify, Boolean, Cut and text accept up to 5,000,000 triangles. Simplify counts the chosen part, Boolean counts both inputs together, and Cut and text count the object's solid parts and negative volumes. Simplify, Boolean and Cut run mesh calculations in the background. The panel shows elapsed time and Stop discards the result. Text and final object creation stay on the UI thread. The refusal names the limit and says where the slicer's own tool is. Other limits and parameter types come from the operation schema. Modifier settings accept per-region keys only (walls, infill, speeds and similar), validated over the object's settings; a single value fills a per-extruder setting. Layer height and other object-wide settings cannot vary inside a modifier.
 
 ### Feature detection
 
 `get_model_features` reports an active-plate object's printing features before slicing, with fixed-rule advice on whether it needs supports, which cavities to keep them out of and whether a brim fits, using the object's effective settings: overhangs graded like the slicer's overhang speed bands, bridges (Orca's bridge detector, anchored at both ends), floating areas, thin walls, details finer than a line, small sections, thin plates, vertical and horizontal holes, cavities, narrow gaps, flat tops, shallow slopes, curved surfaces, sharp edges, bed contact, material boundaries, painted regions and text. Each feature has an ID, a world bounding box and measurements; the report defines every kind it returns and is capped per kind. Detection runs in the background on a copy of the model and stops when the user presses Stop. Model parts are united and negative volumes subtracted as the slicer does. Overlapping parts are resolved to about two line widths. Thread detection and recognising lettering in imported meshes are not implemented.
 
+An object's features are read up to 5,000,000 triangles in its solid parts and negative volumes; measured at 0.2 mm layers, half a million take under 1 s and five million about 7 s in the background. `propose_settings` refuses to turn supports on for an object whose features have not been read, and when supports are turned on the application adds the support blockers for closed cavities itself, in the same preview.
+
+### Warnings before printing
+
+Without a model and whether or not the panel is open, the application checks the active plate's objects by fixed rules and shows a warning in the 3D view: an object at 80 % or more of the printer's height; supports off where areas start in mid-air, overhangs pass the profile's support angle or bridges are longer than 10 mm; supports on where they would grow inside a closed cavity. The warning's link opens a card in the panel with a tick box per fix. Confirm runs the fix as an ordinary preview (supports on for the object, blockers in its cavities), which Apply changes keeps and Dismiss removes; Not now is remembered while the object stays as it is. Height has no automatic fix.
+
+### Generated designs
+
+`generate_model` builds OpenSCAD code written for printing: the prompt carries the rules (largest flat face on the plate, no surface past the support angle, bridges of at most 10 mm, wall and clearance sizes from the project's line width). A design is one solid or up to eight named parts of one program; each part is built on its own and becomes an object at a free place on the plate. The application puts every part's lowest face on the plate and lays it another way up when the way it was drawn has nothing flat on the plate, needs supports where another way up needs none, or stands tall on a narrow face. Each object is then read by the rules of `get_model_features`, and the result says whether it needs supports and why. A change rebuilds every part from the one program and leaves a part alone whose solid is the same. One card per design has Discard, which removes a new design or brings back the version before a change.
+
 ### Native editor and action handoffs
 
-These are two additional operation types. The assistant offers a separate workspace action that the user activates. Availability depends on selection, printer technology, platform features and whether another editor/job is active. Opening or dispatching a tool is not proof that its work completed.
+These are two additional operation types. The assistant dispatches workspace actions after the applicable mode and tool checks. Native editors can still require user input. Availability depends on selection, printer technology, platform features and whether another editor/job is active. Opening or dispatching a tool is not proof that its work completed.
 
 | ID | Operation | Complete offered choices |
 | --- | --- | --- |
@@ -132,9 +148,10 @@ The complete top-level tool interface is:
 | `list_model_tools` | M01–M21 discovery and availability |
 | `propose_model_operation` | M01–M21 |
 | `get_model_features` | Feature detection before slicing; feature IDs for M20 |
-| `generate_model` | Build a new model, or rebuild a generated one, from OpenSCAD code |
-| `get_model_source` | Read a generated model's OpenSCAD code |
-| `request_edit_scope` | Switch the settings edit scope; a shared preset is confirmed once per conversation, object scope never |
+| `generate_model` | Build a design for printing from OpenSCAD code, as one solid or as named parts that each become an object; rebuild a generated one. The result has `print_check` per object |
+| `edit_model_code` | Change a generated design by replacing named pieces of its OpenSCAD code; every part is rebuilt in place |
+| `get_model_source` | Read a generated design's OpenSCAD code, its parts and their objects |
+| `request_edit_scope` | Switch the settings edit scope under the active permission mode. Shared preset access is tied to the selected preset |
 | `show_in_app` | Point at settings, 3D-view tools, views and sidebar places step by step, as a card of Show buttons; changes nothing |
 | `ask_user` | Put one decision to the user as options with gains and costs; an option's `feature_ids` are marked on the model in its colour |
 | `get_print_context` | C01–C05 |

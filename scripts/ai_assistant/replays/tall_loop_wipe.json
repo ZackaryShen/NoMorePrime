@@ -1,0 +1,112 @@
+[
+  {
+    "calls": [
+      {
+        "name": "get_model_context",
+        "arguments": {}
+      },
+      {
+        "name": "propose_model_operation",
+        "arguments": {
+          "context_id": "$model",
+          "object_id": "",
+          "volume_id": "",
+          "operation": "add_primitive",
+          "parameters": {
+            "shape": "cylinder",
+            "size_mm": [
+              20,
+              20,
+              270
+            ],
+            "name": "Tall cylinder",
+            "type": "part"
+          }
+        }
+      },
+      {
+        "name": "get_model_context",
+        "arguments": {}
+      },
+      {
+        "name": "get_print_context",
+        "arguments": {
+          "object_id": "$object"
+        }
+      },
+      {
+        "name": "propose_settings",
+        "arguments": {
+          "schema_version": 2,
+          "context_id": "$settings",
+          "object_id": "$object",
+          "outcome": "propose_changes",
+          "explanation": "Turn on Wipe on loops to hide the seam.",
+          "changes": [
+            {
+              "key": "wipe_on_loops",
+              "value": true,
+              "why": "Tuck the end of the outer wall inward.",
+              "basis": "user_request",
+              "reference": "test loop wiping",
+              "impact": "small"
+            }
+          ]
+        }
+      },
+      {
+        "name": "get_model_context",
+        "arguments": {}
+      },
+      {
+        "name": "propose_model_operation",
+        "arguments": {
+          "context_id": "$model",
+          "object_id": "$object",
+          "volume_id": "",
+          "operation": "transform",
+          "parameters": {
+            "mode": "size",
+            "value": [
+              20,
+              20,
+              80
+            ],
+            "drop_to_bed": true,
+            "instance_id": "$instance"
+          }
+        }
+      },
+      {
+        "name": "get_print_context",
+        "arguments": {
+          "object_id": "$object"
+        }
+      },
+      {
+        "name": "propose_settings",
+        "arguments": {
+          "schema_version": 2,
+          "context_id": "$settings",
+          "object_id": "$object",
+          "outcome": "propose_changes",
+          "explanation": "Turn on Wipe on loops to hide the seam.",
+          "changes": [
+            {
+              "key": "wipe_on_loops",
+              "value": true,
+              "why": "Tuck the end of the outer wall inward.",
+              "basis": "user_request",
+              "reference": "test loop wiping",
+              "impact": "small"
+            }
+          ]
+        }
+      },
+      {
+        "name": "get_model_context",
+        "arguments": {}
+      }
+    ]
+  }
+]

@@ -2130,6 +2130,23 @@ void NotificationManager::remove_simplify_suggestion_with_id(const ObjectID oid)
 		}
 }
 
+void NotificationManager::push_ai_print_risk_notification(const std::string& text, ObjectID object_id, const std::string& hypertext/* = ""*/, std::function<bool(wxEvtHandler*)> callback/* = std::function<bool(wxEvtHandler*)>()*/)
+{
+	close_ai_print_risk_notification(object_id);
+	NotificationData data{ NotificationType::AIPrintRisk, NotificationLevel::WarningNotificationLevel, 0, text, hypertext, callback };
+	auto notification = std::make_unique<NotificationManager::ObjectIDNotification>(data, m_id_provider, m_evt_handler);
+	notification->object_id = object_id;
+	push_notification_data(std::move(notification), 0);
+}
+
+void NotificationManager::close_ai_print_risk_notification(ObjectID object_id)
+{
+	for (std::unique_ptr<PopNotification>& notification : m_pop_notifications)
+		if (notification->get_type() == NotificationType::AIPrintRisk &&
+			static_cast<ObjectIDNotification*>(notification.get())->object_id == object_id)
+			notification->close();
+}
+
 void NotificationManager::set_simplify_suggestion_multiline(const ObjectID oid, bool bMulti)
 {
     for (std::unique_ptr<PopNotification> &notification : m_pop_notifications)

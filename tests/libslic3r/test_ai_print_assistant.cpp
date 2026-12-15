@@ -1,8 +1,14 @@
 #include <catch2/catch_test_macros.hpp>
 
+#include <algorithm>
 #include <cmath>
+#include <cstdlib>
+#include <filesystem>
+#include <fstream>
 #include <set>
 
+#include "libslic3r/AIGeneratedModel.hpp"
+#include "libslic3r/AIModelTools.hpp"
 #include "libslic3r/AIPrintAssistant.hpp"
 #include "libslic3r/Layer.hpp"
 #include "libslic3r/Model.hpp"
@@ -10,7 +16,12 @@
 #include "libslic3r/Preset.hpp"
 #include "libslic3r/TriangleMesh.hpp"
 #include "slic3r/Utils/AIPrintAssistantProvider.hpp"
+#include "slic3r/Utils/AIChatArchive.hpp"
+#include "slic3r/Utils/AIPlateView.hpp"
+#include "slic3r/Utils/AIMcpClientPolicy.hpp"
+#include "slic3r/Utils/AIMcpCatalog.hpp"
 #include "slic3r/Utils/AIPrintAssistantChat.hpp"
+#include "slic3r/Utils/AIToolPermissions.hpp"
 
 using namespace Slic3r;
 namespace AI = Slic3r::AIPrintAssistant;
@@ -132,6 +143,14 @@ TEST_CASE("Assistant never edits printer settings", "[AIPrintAssistant][fast]")
         // Decisions the testers found changing from run to run follow the feature report's advice.
         CHECK(system.find("advice.supports.needed") != std::string::npos);
         CHECK(system.find("advice.supports.block_inside") != std::string::npos);
+        // The support decision is the application's: it refuses supports chosen without the measurements,
+        // blocks the cavities itself and reports the risks it finds on every turn.
+        CHECK(system.find("propose_settings refuses to turn supports on for an object whose features have not been read") !=
+              std::string::npos);
+        CHECK(system.find("auto_blocked_cavities") != std::string::npos);
+        CHECK(system.find("add no blockers for cavities yourself") != std::string::npos);
+        CHECK(system.find("An object's print_risks in plate_context") != std::string::npos);
+        CHECK(system.find("add a support blocker for every id") == std::string::npos);
         CHECK(system.find("advice.brim.decision") != std::string::npos);
         CHECK(system.find("Each turn's application context has reply_language") != std::string::npos);
         // What went wrong on the FDM test piece: a modifier per kind of feature whatever the setting,
@@ -220,6 +239,24 @@ TEST_CASE("Assistant names the reply language on every turn", "[AIPrintAssistant
     const auto turn = AI::chat_turn_message(AI::Provider::OpenRouter, "Tune the bridges", {}, nullptr, json::object(), "en_US");
     CHECK(turn.dump().find("reply_language") != std::string::npos);
     CHECK(turn.dump().find("Reply in English") != std::string::npos);
+}
+
+TEST_CASE("Assistant image-only turns use the application language even with a generated question", "[AIPrintAssistant][fast]")
+{
+    const std::vector<AI::ImageInput> images = {{"image/png", "YWJj", 1, 1}};
+    for (const auto provider : AI::PROVIDERS) {
+        INFO(AI::provider_info(provider).name);
+        const auto turn = AI::chat_turn_message(provider, "", images, nullptr, json::object(), "zh_CN");
+        REQUIRE(turn["content"].size() == 3);
+        const auto question = turn["content"][0]["text"].get<std::string>();
+        REQUIRE_FALSE(question.empty());
+        CHECK(turn["content"][1]["type"] == (AI::uses_chat_completions(provider) ? "image_url" : "image"));
+        CHECK(turn["content"][2]["text"].get<std::string>().find("Reply in Simplified Chinese") != std::string::npos);
+
+        // The same question typed by the user is evidence of their language.
+        const auto typed = AI::chat_turn_message(provider, question, images, nullptr, json::object(), "zh_CN");
+        CHECK(typed["content"][2]["text"].get<std::string>().find("Reply in English") != std::string::npos);
+    }
 }
 
 TEST_CASE("Assistant lists what the user changed from the preset", "[AIPrintAssistant][fast]")
@@ -420,6 +457,12 @@ TEST_CASE("Assistant puts decisions to the user as options", "[AIPrintAssistant]
         CHECK(system.find("asks to be shown and told, not for a change") != std::string::npos);
         CHECK(system.find("do not answer it with a page of text alone") != std::string::npos);
         CHECK(system.find("do not point at something near it") != std::string::npos);
+        // Independent calls go together, so that a long job fits the limit of answers per message.
+        CHECK(system.find("Make the tool calls that do not need each other's results together in one answer, up to sixteen") !=
+              std::string::npos);
+        CHECK(AI::MAX_TOOL_CALLS_PER_ANSWER == 16);
+        CHECK(system.find("every answer counts toward a limit for each user message") != std::string::npos);
+        CHECK(AI::MAX_ROUNDS_PER_MESSAGE == 64);
         CHECK(system.find("[Layer height](setting:layer_height)") != std::string::npos);
         CHECK(system.find("never offer telling them where a setting is as one of a card's options") != std::string::npos);
         // The tool that points at things in the window lists what it can point at.
@@ -1120,6 +1163,13 @@ TEST_CASE("Assistant defaults to the company gateway and keeps provider protocol
     CHECK_THROWS(AI::validate_model_id(AI::Provider::OpenRouter, "/model"));
     CHECK_THROWS(AI::validate_model_id(AI::Provider::OpenRouter, "vendor/"));
     CHECK_THROWS(AI::validate_model_id(AI::Provider::Anthropic, "anthropic/claude-sonnet-5.5"));
+    // OpenRouter's aliases for a vendor's newest model start with one tilde.
+    CHECK_NOTHROW(AI::validate_model_id(AI::Provider::OpenRouter, "~google/gemini-hydrogen-latest"));
+    CHECK_THROWS(AI::validate_model_id(AI::Provider::OpenRouter, "~"));
+    CHECK_THROWS(AI::validate_model_id(AI::Provider::OpenRouter, "~~google/gemini-hydrogen-latest"));
+    CHECK_THROWS(AI::validate_model_id(AI::Provider::OpenRouter, "~/model"));
+    CHECK_THROWS(AI::validate_model_id(AI::Provider::OpenRouter, "google/~gemini"));
+    CHECK_THROWS(AI::validate_model_id(AI::Provider::Anthropic, "~claude-sonnet-5-5"));
 }
 
 namespace {
@@ -1130,6 +1180,236 @@ std::string router_delta(const json& delta, const json& stop = nullptr)
 }
 std::string anthropic_start() { return sse({{"type", "message_start"}, {"message", {{"role", "assistant"}, {"content", json::array()}}}}); }
 } // namespace
+
+TEST_CASE("Custom assistant providers normalize Chat Completions routes and isolate loopback", "[AIPrintAssistant][AIProviders][fast]")
+{
+    CHECK(AI::custom_endpoint("HTTPS://Api.Example.org:443/") == "https://api.example.org/v1/chat/completions");
+    CHECK(AI::custom_endpoint("https://api.example.org/v2") == "https://api.example.org/v2/chat/completions");
+    CHECK(AI::custom_endpoint("https://host.example:8080/Proxy/v1/") == "https://host.example:8080/Proxy/v1/chat/completions");
+    CHECK(AI::custom_endpoint("https://host.example/chat/completions/") == "https://host.example/chat/completions");
+    CHECK(AI::custom_endpoint("http://LOCALHOST:80") == "http://localhost/v1/chat/completions");
+    CHECK(AI::custom_endpoint("http://127.0.0.1:11434/v1") == "http://127.0.0.1:11434/v1/chat/completions");
+    CHECK(AI::custom_endpoint("http://[::1]:8080/v1/chat/completions") == "http://[::1]:8080/v1/chat/completions");
+    for (const auto* url : {"http://localhost", "https://LOCALHOST:443/api", "https://127.0.0.1:11434", "http://[::1]:8080"}) {
+        INFO(url);
+        const auto canonical = AI::custom_endpoint(url);
+        CHECK(AI::custom_endpoint(canonical) == canonical);
+        CHECK(AI::custom_key_optional(url));
+        CHECK(AI::custom_key_optional(canonical));
+    }
+    for (const auto* url : {"https://localhost.example", "https://127.0.0.1.example", "https://[2001:db8::1]",
+                            "https://api.example.org/localhost", "https://127.0.0.2"}) {
+        INFO(url);
+        CHECK_NOTHROW(AI::custom_endpoint(url));
+        CHECK_FALSE(AI::custom_key_optional(url));
+    }
+    for (const auto* url : {"", "localhost:1234", "https://", "https:///v1", "file:///data", "ftp://localhost", "http://server",
+                            "http://localhost.evil", "http://127.0.0.1.evil", "http://[::1].evil", "http://127.0.0.2",
+                            "http://127.1", "http://127.0.0.01", "http://2130706433", "http://localhost:0", "http://localhost:65536", "http://localhost:port",
+                            "https://host:", "https://999.0.0.1", "https://[::x]", "https://.example", "https://bad-.example",
+                            "https://a..b", "https://user:pw@example.org", "http://localhost@server", "https://host\\v1",
+                            "https://api.example/v1?key=value", "http://localhost/#fragment", "https://host/a/../b",
+                            "https://host//proxy", "http://localhost/%2f", "https://host/a b", "https://host/v1\r\nextra"}) {
+        INFO(url);
+        CHECK_THROWS(AI::custom_endpoint(url));
+        CHECK_FALSE(AI::custom_key_optional(url));
+    }
+    CHECK_THROWS(AI::custom_endpoint("https://host/" + std::string(2048, 'a')));
+    CHECK_FALSE(AI::custom_key_optional("http://localhost" + std::string(1, '\0') + ".example"));
+}
+
+TEST_CASE("Custom provider settings round-trip only the four public fields", "[AIPrintAssistant][AIProviders][fast]")
+{
+    const AI::CustomProvider remote{AI::new_custom_provider_id(), "Studio AI", "https://api.example.org/", "vendor/model:tag"};
+    const AI::CustomProvider local{AI::new_custom_provider_id(), "本地模型", "http://localhost:1234/v1", "model:7b"};
+    REQUIRE(remote.id != local.id);
+    CHECK(remote.id.size() == 39);
+    CHECK(remote.id.rfind("custom_", 0) == 0);
+    CHECK(remote.id.find_first_not_of("0123456789abcdef", 7) == std::string::npos);
+    CHECK(AI::parse_custom_providers("").empty());
+    CHECK(AI::serialize_custom_providers({}) == "[]");
+    const auto text = AI::serialize_custom_providers({remote, local});
+    const auto doc = json::parse(text);
+    REQUIRE(doc.is_array());
+    REQUIRE(doc.size() == 2);
+    for (const auto& profile : doc) {
+        CHECK(profile.size() == 4);
+        for (const auto* field : {"id", "name", "endpoint", "model"})
+            CHECK(profile.at(field).is_string());
+    }
+    const auto saved = AI::parse_custom_providers(text);
+    REQUIRE(saved.size() == 2);
+    CHECK(saved[0].id == remote.id);
+    CHECK(saved[0].endpoint == "https://api.example.org/v1/chat/completions");
+    CHECK(saved[1].name == local.name);
+    CHECK(saved[1].model == local.model);
+    CHECK(AI::serialize_custom_providers(saved) == text);
+
+    auto invalid = local;
+    invalid.id = remote.id;
+    CHECK_THROWS(AI::serialize_custom_providers({remote, invalid}));
+    invalid = local;
+    invalid.name = "studio ai";
+    CHECK_THROWS(AI::serialize_custom_providers({remote, invalid}));
+    for (const auto* bad_name : {"", "  ", " Studio", "Studio\nAI", "OpenRouter", "snapmaker_gateway",
+                                 "BigModel (Coding Plan)", "CUSTOM"}) {
+        invalid.name = bad_name;
+        CHECK_THROWS(AI::serialize_custom_providers({invalid}));
+    }
+    for (const auto* bad : {"{}", "[null]", "[{}]", "not-json", "[{\"id\":\"a\",\"id\":\"b\"}]"})
+        CHECK_THROWS(AI::parse_custom_providers(bad));
+    for (const auto& [key, value] : std::map<std::string, json>{{"id", "openrouter"}, {"name", 1}, {"api_key", "sentinel"},
+                                                               {"endpoint", "http://remote.example"}, {"model", "bad model"}}) {
+        auto modified = doc;
+        modified[0][key] = value;
+        CHECK_THROWS(AI::parse_custom_providers(modified.dump()));
+    }
+}
+
+TEST_CASE("Saved custom Qwen and Kimi profiles survive the addition of the built-in routes", "[AIPrintAssistant][AIProviders][fast]")
+{
+    // Load the previous on-disk format directly so a new validation rule cannot hide a migration failure.
+    json saved = json::array();
+    for (const auto* name : {"QwEn", "Studio AI", "kIMi"})
+        saved.push_back({{"id", AI::new_custom_provider_id()}, {"name", name},
+                         {"endpoint", "https://studio.example.org/v1/chat/completions"}, {"model", "vendor/model:tag"}});
+    const auto profiles = AI::parse_custom_providers(saved.dump());
+    REQUIRE(profiles.size() == 3);
+    CHECK(json::parse(AI::serialize_custom_providers(profiles)) == saved);
+    saved[1]["name"] = "qwen";
+    CHECK_THROWS(AI::parse_custom_providers(saved.dump()));
+}
+
+TEST_CASE("Custom providers use ordinary streaming Chat Completions with tools", "[AIPrintAssistant][AIProviders][fast]")
+{
+    constexpr auto route = AI::Provider::Custom;
+    for (const auto builtin : AI::PROVIDERS)
+        CHECK(builtin != route);
+    CHECK(AI::uses_chat_completions(route));
+    CHECK_FALSE(AI::uses_reasoning_content(route));
+    CHECK_FALSE(AI::supports_reasoning_recovery(route, "deepseek/deepseek-v4.1-flash-1017"));
+    for (const auto* model : {"simple-model", "team/model:latest", "model:7b-q4", "deepseek/chat", "glm-5.3-flash"}) {
+        CHECK_NOTHROW(AI::validate_model_id(route, model));
+        CHECK(AI::upstream(route, model) == AI::Upstream::Other);
+        CHECK(AI::design_effort(route, model, "Design a phone stand").empty());
+    }
+    for (const auto* model : {"", "/model", "model/", "vendor//model", "model:", "a b", "a\r\nb", "https://host/model"})
+        CHECK_THROWS(AI::validate_model_id(route, model));
+    CHECK_THROWS(AI::validate_model_id(route, std::string(129, 'a')));
+
+    AI::ChatStream stream(route);
+    const json first = {{"index", 0}, {"id", "test1"}, {"type", "function"},
+                        {"function", {{"name", "search_settings"}, {"arguments", "{\"query\":"}}}};
+    const json last = {{"index", 0}, {"function", {{"arguments", "\"wall\"}"}}}};
+    stream.feed(router_delta({{"tool_calls", json::array({first})}}));
+    CHECK_THROWS(stream.tool_calls());
+    stream.feed(router_delta({{"tool_calls", json::array({last})}}, "tool_calls") + "data: [DONE]\n\n");
+    const auto calls = stream.tool_calls();
+    REQUIRE(calls.size() == 1);
+    CHECK(calls[0].name == "search_settings");
+    CHECK(calls[0].arguments == json({{"query", "wall"}}));
+    const auto assistant = stream.assistant_message();
+    CHECK_FALSE(assistant.contains("reasoning_content"));
+    const auto result = AI::chat_tool_result(route, calls[0], {{"settings", json::array()}});
+    const auto history = json::array({AI::chat_user_message(route, "Inspect wall settings."), assistant, result});
+    const auto request = json::parse(AI::make_chat_request(route, "deepseek/chat:latest", history));
+    CHECK(request.at("model") == "deepseek/chat:latest");
+    CHECK(request.at("stream") == true);
+    CHECK(request.at("tools").at(0).at("type") == "function");
+    CHECK(request.at("tool_choice") == "auto");
+    CHECK(request.at("messages").at(2) == assistant);
+    CHECK(request.at("messages").at(3).at("tool_call_id") == "test1");
+    for (const auto* field : {"max_tokens", "provider", "thinking", "tool_stream", "reasoning", "reasoning_effort", "stream_options"})
+        CHECK_FALSE(request.contains(field));
+}
+
+TEST_CASE("Qwen and Kimi send native model IDs, text turns and multimodal turns", "[AIPrintAssistant][AIProviders][fast]")
+{
+    using P = AI::Provider;
+    for (const auto route : {P::Qwen, P::Kimi}) {
+        const auto info = AI::provider_info(route);
+        const bool qwen = route == P::Qwen;
+        INFO(info.name);
+        CHECK(std::count(AI::PROVIDERS.begin(), AI::PROVIDERS.end(), route) == 1);
+        CHECK(std::string(info.name) == (qwen ? "Qwen" : "Kimi"));
+        CHECK(std::string(AI::provider_id(route)) == (qwen ? "qwen" : "kimi"));
+        CHECK(std::string(info.default_model) == (qwen ? "qwen-plus" : "kimi-k3.1-pro"));
+        CHECK(std::string(info.endpoint) == (qwen ? "https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions" :
+                                                   "https://api.moonshot.cn/v1/chat/completions"));
+        const auto text  = AI::chat_turn_message(route, "Inspect this print.", {}, nullptr);
+        const auto photo = AI::chat_turn_message(route, "Here is a photo.", {{"image/png", "YWJj", 1, 1}}, nullptr);
+        const auto history = json::array({text, {{"role", "assistant"}, {"content", "Please attach a photo."}}, photo});
+        const auto request = json::parse(AI::make_chat_request(route, info.default_model, history));
+        CHECK(request.at("model") == info.default_model);
+        CHECK(request.at("stream") == true);
+        CHECK(request.at("tools").at(0).at("type") == "function");
+        for (const auto* field : {"max_tokens", "thinking", "enable_thinking", "reasoning", "reasoning_effort", "tool_stream", "provider"})
+            CHECK_FALSE(request.contains(field));
+        const auto& messages = request.at("messages");
+        CHECK(messages.at(1).at("content") == "Inspect this print.\n\n" + text.at("content").at(1).at("text").get<std::string>());
+        CHECK(messages.at(2) == history.at(1));
+        CHECK(messages.at(3) == photo);
+        CHECK(messages.at(3).at("content").at(1).at("image_url").at("url") == "data:image/png;base64,YWJj");
+        CHECK(history.at(0) == text);
+    }
+}
+
+TEST_CASE("Qwen and Kimi replay streamed tools and only the reasoning supplied", "[AIPrintAssistant][AIProviders][fast]")
+{
+    using P = AI::Provider;
+    bool reasoning = false;
+    SECTION("Tool calls only") {}
+    SECTION("Reasoning followed by tool calls") { reasoning = true; }
+    for (const auto route : {P::Qwen, P::Kimi}) {
+        INFO(AI::provider_info(route).name);
+        AI::ChatStream stream(route);
+        if (reasoning)
+            stream.feed(router_delta({{"reasoning_content", "test-"}}) + router_delta({{"reasoning_content", "token"}}));
+        // Whitespace and key order distinguish the original Kimi arguments from a re-encoded object.
+        const std::string first = R"({ "query" : "wall", )";
+        const std::string last  = R"("object_id": "52" })";
+        const json search = {{"index", 0}, {"id", "find"}, {"type", "function"},
+                             {"function", {{"name", "search_settings"}, {"arguments", first}}}};
+        const json read = {{"index", 1}, {"id", "read"}, {"type", "function"},
+                           {"function", {{"name", "get_model_context"}, {"arguments", ""}}}};
+        const json continuation = {{"index", 0}, {"function", {{"arguments", last}}}};
+        stream.feed(router_delta({{"tool_calls", json::array({search, read})}}));
+        CHECK_THROWS(stream.tool_calls());
+        stream.feed(router_delta({{"tool_calls", json::array({continuation})}}, "tool_calls") + "data: [DONE]\n\n");
+        const auto calls = stream.tool_calls();
+        REQUIRE(calls.size() == 2);
+        CHECK(calls[0].arguments == json::parse(first + last));
+        CHECK(calls[1].arguments == json::object());
+        CHECK(stream.text().empty());
+        const auto history = json::array({AI::chat_user_message(route, "Inspect walls."), stream.assistant_message(),
+                                          AI::chat_tool_result(route, calls[0], {{"ok", true}}),
+                                          AI::chat_tool_result(route, calls[1], {{"ok", true}})});
+        const auto next = json::parse(AI::make_chat_request(route, AI::provider_info(route).default_model, history));
+        const auto& messages = next.at("messages");
+        CHECK(messages.at(1).at("content") == "Inspect walls.");
+        const auto& answer = messages.at(2);
+        if (reasoning)
+            CHECK(answer.at("reasoning_content") == "test-token");
+        else
+            CHECK_FALSE(answer.contains("reasoning_content"));
+        const auto& replay = answer.at("tool_calls");
+        REQUIRE(replay.size() == 2);
+        CHECK(replay.at(0).at("function").at("arguments") == first + last);
+        CHECK(replay.at(1).at("function").at("arguments") == "{}");
+        if (route == P::Qwen) {
+            CHECK(replay.at(0).at("index") == 0);
+            CHECK(replay.at(1).at("index") == 1);
+        } else
+            CHECK_FALSE(replay.at(0).contains("index"));
+        CHECK(messages.at(3).at("tool_call_id") == "find");
+        CHECK(messages.at(4).at("tool_call_id") == "read");
+
+        AI::ChatStream malformed(route);
+        malformed.feed(router_delta({{"tool_calls", json::array({search})}}, "tool_calls") + "data: [DONE]\n\n");
+        CHECK_THROWS(malformed.assistant_message());
+    }
+}
+
 TEST_CASE("Assistant chat requests retain conversation and images without exposing credentials", "[AIPrintAssistant][fast]")
 {
     Fixture fixture;
@@ -1143,8 +1423,12 @@ TEST_CASE("Assistant chat requests retain conversation and images without exposi
         const auto request = json::parse(body);
         CHECK(body.find("secret-sentinel") == std::string::npos);
         CHECK(request["stream"] == true);
-        CHECK(request["tools"].size() == 16);
-        CHECK(request["messages"].back()["content"][0]["text"] == "On the top surface.");
+        CHECK(request["tools"].size() == 23);
+        const auto& content = request["messages"].back()["content"];
+        if (provider == AI::Provider::Qwen || provider == AI::Provider::Kimi)
+            CHECK(content.get<std::string>().rfind("On the top surface.\n\n", 0) == 0);
+        else
+            CHECK(content[0]["text"] == "On the top surface.");
         CHECK(body.find("Where do they appear?") != std::string::npos);
         CHECK_FALSE(request.contains("response_format"));
         CHECK_NOTHROW(AI::make_chat_request(provider, AI::provider_info(provider).default_model,
@@ -1213,8 +1497,11 @@ TEST_CASE("Assistant chat serializes every message as an object", "[AIPrintAssis
                 REQUIRE(messages[0]["content"].is_string());
                 CHECK_FALSE(messages[0]["content"].get<std::string>().empty());
             }
+            auto expected = history;
+            if (images.empty() && (provider == AI::Provider::Qwen || provider == AI::Provider::Kimi))
+                expected[0]["content"] = "Help with this print.\n\n" + user.at("content").at(1).at("text").get<std::string>();
             for (size_t i = 0; i < history.size(); ++i)
-                CHECK(messages[i + offset] == history[i]);
+                CHECK(messages[i + offset] == expected[i]);
         };
         check_request();
 
@@ -1228,6 +1515,1643 @@ TEST_CASE("Assistant chat serializes every message as an object", "[AIPrintAssis
                       {"content", {{{"type", "tool_use"}, {"id", call.id}, {"name", call.name}, {"input", call.arguments}}}}}));
         history.push_back(AI::chat_tool_result(provider, call, {{"message", "Select an object."}}, true));
         check_request();
+    }
+}
+
+TEST_CASE("Assistant adapts design effort without changing the shared prompt", "[AIPrintAssistant][fast]")
+{
+    using P = AI::Provider;
+    const std::string flash = "deepseek-flash";
+    CHECK(AI::design_effort(P::DeepSeek, flash, "Create a cube") == "low");
+    CHECK(AI::design_effort(P::OpenRouter, "deepseek/deepseek-flash", "Design a wall hook") == "low");
+    CHECK(AI::design_effort(P::DeepSeek, flash, "Make a block with a threaded insert pocket") == "low");
+    CHECK(AI::design_followup_effort(P::DeepSeek, flash) == "low");
+    CHECK(AI::design_followup_effort(P::OpenRouter, "unrelated/model").empty());
+    CHECK(AI::design_effort(P::Gateway, flash, "Design a snap lid") == "high");
+    CHECK(AI::design_effort(P::DeepSeek, flash, "设计一个卡扣盒") == "high");
+    CHECK(AI::design_effort(P::DeepSeek, flash, "Explain printing speed").empty());
+    CHECK(AI::design_effort(P::DeepSeek, flash, "", true) == "high");
+    CHECK(AI::design_effort(P::Gateway, "glm-5.3", "", true).empty());
+    CHECK(AI::design_effort(P::OpenRouter, "other/flash", "", true).empty());
+    CHECK_FALSE(AI::design_vision(P::DeepSeek, flash, ""));
+    CHECK(AI::design_vision(P::DeepSeek, flash, "1"));
+    CHECK(AI::design_vision(P::Anthropic, "claude", ""));
+    CHECK_FALSE(AI::design_vision(P::DeepSeek, flash, "0"));
+    CHECK_FALSE(AI::design_vision(P::Gateway, flash, ""));
+    CHECK(AI::design_vision(P::OpenRouter, "deepseek/flash", "1"));
+    const auto history = json::array({AI::chat_user_message(P::DeepSeek, "Create a cube")});
+    const auto low = json::parse(AI::make_chat_request(P::DeepSeek, flash, history, "low"));
+    const auto def = json::parse(AI::make_chat_request(P::DeepSeek, flash, history));
+    CHECK(low.at("messages") == def.at("messages"));
+    CHECK(low.at("tools") == def.at("tools"));
+    CHECK(low.at("reasoning_effort") == "low");
+    CHECK(low.at("max_tokens") == 16384);
+    CHECK(def.at("max_tokens") == 64000);
+    CHECK(low.at("stream_options").at("include_usage") == true);
+    CHECK_FALSE(def.contains("reasoning_effort"));
+    const auto routed = json::parse(AI::make_chat_request(P::OpenRouter, "deepseek/deepseek-flash", history, "high"));
+    CHECK(routed.at("reasoning").at("effort") == "high");
+    CHECK(routed.at("max_tokens") == 32768);
+    CHECK_FALSE(routed.contains("reasoning_effort"));
+    CHECK(AI::rejected_design_options(422, "Unknown reasoning_effort"));
+    CHECK_FALSE(AI::rejected_design_options(401, "Unknown reasoning_effort"));
+    CHECK_FALSE(AI::rejected_design_options(400, "Invalid messages"));
+
+    AI::ChatStream stream(P::DeepSeek);
+    stream.feed(router_delta({{"role", "assistant"}, {"content", "done"}}) + router_delta(json::object(), "stop") +
+                R"(data: {"choices":[],"usage":{"cost":0.001,"prompt_cache_hit_tokens":44,"other":"secret","prompt_tokens_details":{"cached_tokens":44}}})" "\n\ndata: [DONE]\n\n");
+    CHECK_NOTHROW(stream.finish());
+    CHECK(stream.usage().at("cached_tokens") == 44);
+    CHECK(stream.usage().at("cost") == 0.001);
+    CHECK(stream.usage().at("prompt_cache_hit_tokens") == 44);
+    CHECK_FALSE(stream.usage().contains("other"));
+}
+
+TEST_CASE("Creative modeling advice is scoped to the requested subject", "[AIPrintAssistant][fast][AICreative]")
+{
+    const auto provider = AI::Provider::OpenRouter;
+    const std::string model = "deepseek/deepseek-v4.1-flash-1017";
+    const json plate = {{"objects", json::array()}};
+    for (const char* text : {"Make a toy bird with a block head on a stand, 50 mm tall.",
+                             "想做一架长 80 毫米的玩具飞机。", "Crée un vase de 90 mm.", "Crea una maceta de 60 mm."}) {
+        CAPTURE(text);
+        const auto plan = AI::source_plan(provider, model, text, plate);
+        REQUIRE(plan);
+        const auto request = json::parse(AI::make_source_request(provider, model, *plan, ""));
+        const auto guidance = request["messages"][0]["content"].get<std::string>();
+        CHECK(guidance.find("silhouette") != std::string::npos);
+        CHECK(guidance.find("spacing") != std::string::npos);
+        CHECK_FALSE(request.contains("tools"));
+        CHECK(AI::design_effort(provider, model, text) != "low");
+        const auto turn = AI::chat_turn_message(provider, text, {}, nullptr, plate);
+        CHECK(turn.dump().find("creative_guidance") != std::string::npos);
+    }
+    const std::string mechanical = "Make a 25 mm mounting block with two screw holes.";
+    const auto plan = AI::source_plan(provider, model, mechanical, plate);
+    REQUIRE(plan);
+    CHECK(AI::make_source_request(provider, model, *plan, "low").find("silhouette") == std::string::npos);
+    for (const auto& text : {mechanical, std::string("How can I print a toy car?")})
+        CHECK(AI::chat_turn_message(provider, text, {}, nullptr, plate).dump().find("creative_guidance") == std::string::npos);
+}
+
+TEST_CASE("DeepSeek sends a self-contained CAD request with no action schemas", "[AIPrintAssistant][fast][AISource]")
+{
+    const auto provider = AI::Provider::OpenRouter;
+    const std::string model = "deepseek/deepseek-v4.1-flash-1017";
+    json plate = {{"objects", json::array()}, {"private", "unrelated plate information"}};
+    const std::string prompt = "Make a one-piece 15 mm cube with a bevel.";
+    auto plan = AI::source_plan(provider, model, prompt, plate);
+    REQUIRE(plan);
+    CHECK(plan->component.empty());
+    const auto request = json::parse(AI::make_source_request(provider, model, *plan, "low"));
+    CHECK_FALSE(request.contains("tools"));
+    CHECK_FALSE(request.contains("tool_choice"));
+    REQUIRE(request.at("messages").size() == 2);
+    CHECK(request.at("messages")[1].at("content") == prompt);
+    CHECK(request.dump().find("unrelated plate") == std::string::npos);
+    CHECK(request.dump().find("orca_") == std::string::npos);
+    CHECK(request.at("reasoning").at("effort") == "low");
+    CHECK(request.at("max_tokens") == 16384);
+    CHECK(request.at("provider").at("require_parameters") == true);
+    auto extended = json::parse(AI::make_source_request(provider, model, *plan, "low", true));
+    CHECK(extended.at("max_tokens") == 32768);
+    extended["max_tokens"] = 16384;
+    CHECK(extended == request);
+    const auto direct = json::parse(AI::make_source_request(AI::Provider::DeepSeek, "deepseek-flash", *plan, "high"));
+    CHECK(direct.at("thinking").at("type") == "enabled");
+    CHECK(direct.at("reasoning_effort") == "high");
+    CHECK_FALSE(direct.contains("provider"));
+    CHECK_THROWS(AI::make_source_request(provider, model, *plan, "none"));
+    CHECK_THROWS(AI::make_source_request(provider, model, *plan, "", true));
+    CHECK_THROWS(AI::make_source_request(AI::Provider::Anthropic, model, *plan, "high"));
+    for (const char* text : {"Make two separate 20 mm cubes.", "Make two 20 mm cubes.", "Make a 60 mm box with a lid.",
+                             "Make a 20 mm cube but do not place it on the plate.", "Generate a 20 mm cube as code.",
+                             "Design a 20 mm tube then slice it.", "Design a 20 mm cover for the existing part.",
+                             "Generate only the code for a 34 mm cube.", "Make a list of parts for a 30 mm shaft.",
+                             "Make a 60 mm part and set infill to 20%.", "请制作一个10毫米方块，只要代码"})
+        CHECK_FALSE(AI::source_plan(provider, model, text, plate));
+    CHECK_FALSE(AI::source_plan(provider, "other/provider", prompt, plate));
+    plate["objects"].push_back({{"name","existing"}});
+    CHECK_FALSE(AI::source_plan(provider, model, prompt, plate));
+}
+
+TEST_CASE("CAD signatures are optional and selected for complete matches", "[AIPrintAssistant][fast][AISource]")
+{
+    auto plan = [](const char* prompt) {
+        return AI::source_plan(AI::Provider::OpenRouter, "deepseek/deepseek-v4.1-flash-1017", prompt, {{"objects", json::array()}});
+    };
+    const auto stand = plan("Make a 64 mm wide phone stand with an 11 mm cradle.");
+    REQUIRE(stand);
+    CHECK(stand->component.find("orca_phone_stand") == 0);
+    CHECK(stand->component.find("orca_cable_clip") == std::string::npos);
+    for (const auto& [prompt, module] : std::map<std::string, std::string>{
+             {"Make a 64 mm leveling wedge with two holes.", "orca_linear_ramp"},
+             {"Make a 51 mm circular flange with a bolt circle.", "orca_bolt_flange"},
+             {"Make one slotted bar 70 mm long with two obround slots.", "orca_slotted_bar"}}) {
+        INFO(prompt);
+        const auto candidate = plan(prompt.c_str());
+        REQUIRE(candidate);
+        CHECK(candidate->component.find(module) == 0);
+    }
+    const auto hollow = plan("Create a 130 mm bracket with an obround slot.");
+    REQUIRE(hollow);
+    CHECK(hollow->component.empty());
+    const auto custom = plan("Make a standard OpenSCAD phone stand 60 mm wide with a cable opening.");
+    REQUIRE(custom);
+    CHECK(custom->component.empty());
+    const auto pair = plan("Build a two-part 32 mm case. Name parts tray and top.");
+    REQUIRE(pair);
+    REQUIRE(pair->parts.size() == 2);
+    CHECK(pair->parts[1] == "top");
+    const auto body = AI::make_source_request(AI::Provider::OpenRouter, "deepseek/deepseek-v4.1-flash-1017", *pair, "high");
+    CHECK(body.find("selector names") != std::string::npos);
+    CHECK_FALSE(plan("Make a 20 mm pair. Name parts top and top."));
+}
+
+TEST_CASE("Direct design routing distinguishes geometric language from project and slicer actions", "[AIPrintAssistant][fast][AISource]")
+{
+    const auto provider = AI::Provider::OpenRouter;
+    const std::string model = "deepseek/deepseek-v4.1-flash-1017";
+    const json plate = {{"objects", json::array()}};
+    for (const char* text : {"Create a 28 mm tab whose lip projects straight down.",
+                             "Build a 45 mm tube with both ends square and open.",
+                             "Make a flange with a rim that projects 7 mm beyond the hub.",
+                             "Build a 35 mm fin with projecting ribs.",
+                             "Make a hollow body 80 mm tall with a circular outline at every horizontal slice.",
+                             "Please draw a 30 mm wedge with triangular vertical slices.",
+                             "请帮我生成一个高 24 毫米的圆柱。",
+                             "麻烦给我建模一个 36mm 宽的支架。",
+                             "帮我做个直径 18 毫米、带两个孔的圆盘。",
+                             "请创建一个长方体，单位：mm，长 40 宽 20 高 8。",
+                             "請幫我設計一個長 32 毫米的掛鉤。"}) {
+        CAPTURE(text);
+        const auto plan = AI::source_plan(provider, model, text, plate);
+        REQUIRE(plan);
+        CHECK(plan->prompt == text);
+    }
+
+    for (const char* text : {"Create a project in mm for a 25 mm part.",
+                             "Make a 36 mm disk and open it in another application.",
+                             "Make a 35 mm piece with a projecting lip, then save the project.",
+                             "Create a 10 mm rim that projects downward and slice it.",
+                             "Make a 24 mm tube with round horizontal slices. Slice it for printing.",
+                             "Build a 40 mm ramp and prepare it for slicing.",
+                             "Make the selected model 40 mm tall.",
+                             "Create a drawing of a 22 mm bracket.",
+                             "Design a 25 mm plug and describe the fit.",
+                             "Generate a 30 mm cap but don’t place it on the plate.",
+                             "Make a 25 mm plate and\nadjust the supports.",
+                             "请问如何制作一个 20 毫米的立方体？",
+                             "帮我设计一个 30 毫米的盒子可以吗",
+                             "请帮我生成一个 18 mm 的垫片并切片。",
+                             "请制作一个 10 毫米的模型，给我打印参数。",
+                             "请创建两个 12 毫米的圆柱。",
+                             "请绘制一个 16 毫米圆柱的示意图。",
+                             "帮我生成一个 12 毫米的挂钩，不要放到打印板上。"}) {
+        CAPTURE(text);
+        CHECK_FALSE(AI::source_plan(provider, model, text, plate));
+    }
+}
+
+TEST_CASE("New design intent accepts singular requests across languages", "[AIPrintAssistant][fast][AISource][AIIntent]")
+{
+    const auto provider = AI::Provider::OpenRouter;
+    const std::string model = "deepseek/deepseek-v4.1-flash-1017";
+    const json plate = {{"objects", json::array()}};
+    for (const char* text : {"请做一架高 28 毫米的小风车，带一对叶片。",
+                             "想做一个 52 mm 宽的收纳盘，不要排水孔。",
+                             "做一片厚 4 毫米的垫板，留三个孔。",
+                             "請幫我做一座高 80 公釐的小橋。",
+                             "我想請你畫一輛長 60 毫米的玩具車。",
+                             "麻煩你做一枚圓形徽章，單位為毫米，直徑 30。",
+                             "帮我做 1 个 25mm 的小摆件。",
+                             "请生成 20 mm 方块。",
+                             "我想要制作单片厚 3 毫米的挂饰。",
+                             "Could you please make me a 35 mm toy train with two windows.",
+                             "I'd like to design a 40 mm wheel, circular in plan.",
+                             "Crée-moi une cale de 50 mm par 20 mm.",
+                             "Je voudrais créer un pot de 60 millimètres sans trous.",
+                             "Por favor, hazme un soporte de 30 mm con dos orificios.",
+                             "Quiero diseñar una maceta de 42 milímetros sin agujeros."}) {
+        CAPTURE(text);
+        const auto plan = AI::source_plan(provider, model, text, plate);
+        REQUIRE(plan);
+        CHECK(plan->prompt == text);
+        CHECK(plan->parts.empty());
+    }
+}
+
+TEST_CASE("Ambiguous creation, edits and mixed tasks keep the interactive tools", "[AIPrintAssistant][fast][AISource][AIIntent]")
+{
+    const auto provider = AI::Provider::OpenRouter;
+    const std::string model = "deepseek/deepseek-v4.1-flash-1017";
+    const json plate = {{"objects", json::array()}};
+    for (const char* text : {"我想做一个盒子。", "我想知道怎么做一个 40 毫米的夹子。", "想做一个高 50 毫米的杯子，需要注意什么",
+                             "請做一張 45 毫米零件的示意圖。", "請做一個 20 公釐方塊，只給我程式碼。",
+                             "想做一个 20 mm 圆柱，先不要建模。", "幫我做一個 40 毫米模型，別放到列印平台。",
+                             "想做一個 24 毫米的球，先不要實際生成。", "帮我做一个 22 mm 挂件，只给我源码。",
+                             "请做一片 30 mm 的垫片，不用导入。", "帮我把这个模型改成 30 毫米。",
+                             "我想做一个 25 mm 方块并调整打印速度。", "請建立一個 20 毫米的專案。",
+                             "請製作一塊 16 毫米的板，並列印。", "做一套 25 毫米齿轮。", "请制作两架 50 mm 的飞机。",
+                             "請生成三片厚 5 毫米的板。", "生成 12 個 25 mm 方塊。", "想做一个 30 毫米的杯子和一个杯垫。",
+                             "Can you make it 35 mm wider.", "I'd like to make this 35 mm tall.",
+                             "I want to make a 55 mm stand. Any tips on material choice.",
+                             "Could you make three small 20 mm blocks.",
+                             "Could you generate a 45 mm part without importing it.", "I want to make a 20 mm gear and slice it.",
+                             "Please create a 45 mm part and another copy.", "Could you make a 30 mm cube as code only.",
+                             "Crée deux cubes de 10 mm.", "Crée un projet pour une pièce de 32 mm.",
+                             "Dessine une cale de 50 mm, ne la place pas sur le plateau.",
+                             "Crea un cubo de 25 mm y cambia los ajustes.", "Hazme un cubo de 20 mm pero no lo importes.",
+                             "Quiero crear un modelo de 40 mm, solo el código.", "Hazme un par de ruedas de 30 mm."}) {
+        CAPTURE(text);
+        CHECK_FALSE(AI::source_plan(provider, model, text, plate));
+    }
+}
+
+TEST_CASE("The CAD adapter keeps source editable without accepting model-authored tool actions", "[AIPrintAssistant][fast][AISource]")
+{
+    const AI::SourcePlan plan{"Build a part with overall dimensions 42 by 17 by 10 mm.", {}, {}};
+    const std::string fence(3, char(96));
+    json answer = {{"role","assistant"}, {"content", fence+"OpenSCAD\r\ncube([42,17,10]);\r\n"+fence},
+                   {"reasoning_content","continuation"}};
+    const auto call = AI::source_call(plan, answer);
+    CHECK(call.name == "generate_model");
+    CHECK(call.arguments.at("code") == "cube([42,17,10]);");
+    CHECK(call.arguments.at("object_id") == "");
+    CHECK(call.arguments.at("design").at("parts")[0].at("size_mm") == json::array({42,17,10}));
+    CHECK(answer.at("reasoning_content") == "continuation");
+    CHECK(answer.at("content") == "");
+    CHECK(answer.at("tool_calls")[0].at("id") == call.id);
+    CHECK(json::parse(answer.at("tool_calls")[0].at("function").at("arguments").get<std::string>()) == call.arguments);
+    CHECK_THROWS(AI::source_call(plan, answer));
+    const std::vector<std::string> unsafe = {"", "import(\"secret.stl\");", "include <private.scad>", fence+"scad\ncube(3);",
+        fence+"js\ncube(3);\n"+fence, fence+"\ncube(3);\n"+fence+fence+"\nsphere(5);\n"+fence,
+        std::string(65537,'x'), std::string("cube(1);")+char(0)};
+    for (const auto& text : unsafe) {
+        json input = {{"role","assistant"}, {"content",text}};
+        CHECK_THROWS(AI::source_call(plan, input));
+        CHECK_FALSE(input.contains("tool_calls"));
+    }
+}
+
+TEST_CASE("Focused generation keeps CAD context and drops unrelated tools", "[AIPrintAssistant][fast]")
+{
+    const auto provider = AI::Provider::OpenRouter;
+    const std::string model = "deepseek/deepseek-v4.1-flash-1017";
+    json plate = {{"objects", json::array()}};
+    const std::string prompt = "Make a 15 mm cube.";
+    REQUIRE(AI::focused_design_turn(provider, model, prompt, plate));
+    CHECK(AI::focused_design_turn(provider, model, "制作一个长 20 毫米的垫片", plate));
+    CHECK_FALSE(AI::focused_design_turn(provider, model, "Make a 15 mm cube and slice it.", plate));
+    CHECK_FALSE(AI::focused_design_turn(provider, model, "Make a summary of available printers.", plate));
+    CHECK_FALSE(AI::focused_design_turn(provider, model, "Make a 15 mm cube and set infill to 20%.", plate));
+    CHECK_FALSE(AI::focused_design_turn(provider, model, "Generate a print profile for a 0.6 mm nozzle.", plate));
+    CHECK_FALSE(AI::focused_design_turn(provider, model, "How do I make a 15 mm cube?", plate));
+    CHECK_FALSE(AI::focused_design_turn(provider, "other/provider", prompt, plate));
+    plate["objects"].push_back({{"name","existing"}});
+    CHECK_FALSE(AI::focused_design_turn(provider, model, prompt, plate));
+    const auto history = json::array({AI::chat_user_message(provider, prompt)});
+    const auto full = AI::make_chat_request(provider, model, history, "low");
+    const auto first = AI::make_chat_request(provider, model, history, "low", AI::DesignToolMode::Create);
+    REQUIRE(first.size() < full.size() / 2);
+    auto request = json::parse(first);
+    CHECK(request.at("tools").size() == 4);
+    CHECK(first.find("generate_model") != std::string::npos);
+    CHECK(first.find("list_design_components") != std::string::npos);
+    CHECK(first.find("propose_settings") == std::string::npos);
+    CHECK(request.at("messages").back() == history.front());
+    const auto done = json::parse(AI::make_chat_request(provider, model, history, "low", AI::DesignToolMode::Created));
+    CHECK_FALSE(done.contains("tools"));
+    CHECK_FALSE(done.contains("tool_choice"));
+}
+
+TEST_CASE("MCP exposes the native assistant tools and keeps local options out of chat", "[AIPrintAssistant][MCP][fast]")
+{
+    const auto tools = AI::mcp_tool_definitions();
+    REQUIRE(tools.is_array());
+    REQUIRE(tools.size() == 102);
+    const auto& shared = AI::shared_tool_registry();
+    const auto& chat   = AI::chat_tool_registry();
+    CHECK(&shared == &AI::shared_tool_registry());
+    CHECK(&chat == &AI::chat_tool_registry());
+    REQUIRE(tools == shared);
+    REQUIRE(chat.is_array());
+    REQUIRE(chat.size() == 101);
+    json index = json::object();
+    for (const auto& tool : tools) {
+        const auto name = tool.at("name").get<std::string>();
+        INFO(name);
+        REQUIRE_FALSE(name.empty());
+        REQUIRE_FALSE(index.contains(name));
+        REQUIRE_FALSE(tool.at("description").get<std::string>().empty());
+        CHECK_FALSE(tool.contains("parameters"));
+        CHECK_FALSE(tool.contains("input_schema"));
+        CHECK_FALSE(tool.contains("function"));
+        const auto& schema = tool.at("inputSchema");
+        REQUIRE(schema.at("type") == "object");
+        REQUIRE(schema.at("properties").is_object());
+        CHECK(schema.at("additionalProperties") == false);
+        for (const auto& key : schema.value("required", json::array()))
+            CHECK(schema.at("properties").contains(key.get<std::string>()));
+        const auto& hints = tool.at("annotations");
+        for (const auto* field : {"readOnlyHint", "destructiveHint", "idempotentHint", "openWorldHint"})
+            CHECK(hints.at(field).is_boolean());
+        const auto& meta = tool.at("_meta");
+        const bool sensitive = meta.at("com.snapmaker/sensitive").get<bool>();
+        const auto risk = meta.at("com.snapmaker/risk").get<std::string>();
+        const auto description = tool.at("description").get<std::string>();
+        const auto level = meta.at("com.snapmaker/riskLevel").get<std::string>();
+        REQUIRE((level == "low" || level == "medium" || level == "high" || level == "critical"));
+        CHECK(sensitive == (level == "high" || level == "critical"));
+        CHECK_FALSE(risk.empty());
+        CHECK(sensitive == (description.rfind("Sensitive:", 0) == 0));
+        if (sensitive) {
+            CHECK(description.rfind("Sensitive: " + level + ".", 0) == 0);
+            CHECK(description.find(risk) != std::string::npos);
+            CHECK(risk.find("ask the user in your client and wait") != std::string::npos);
+        } else {
+            CHECK(description.rfind(level == "medium" ? "Medium:" : "Low:", 0) == 0);
+        }
+        if (level == "critical") {
+            CHECK(risk.find("user-specified target and effect") != std::string::npos);
+            CHECK(risk.find("name, empty state, selection or index") != std::string::npos);
+            CHECK(risk.find("even in auto mode") != std::string::npos);
+        }
+        if (level == "low")
+            CHECK(hints.at("readOnlyHint") == true);
+        if (hints.at("readOnlyHint") == true) {
+            CHECK(hints.at("destructiveHint") == false);
+            CHECK(hints.at("idempotentHint") == true);
+        }
+        index[name] = tool;
+    }
+
+    // Chat keeps the original schema projection and its own consent flow.
+    json chat_index = json::object();
+    for (const auto& entry : chat) {
+        const auto name = entry.at("name").get<std::string>();
+        INFO(name);
+        REQUIRE(index.contains(name));
+        REQUIRE_FALSE(chat_index.contains(name));
+        CHECK_FALSE(entry.contains("_meta"));
+        CHECK_FALSE(entry.at("annotations").contains("destructiveHint"));
+        CHECK(entry.at("description").get<std::string>().find("Sensitive:") == std::string::npos);
+        const auto& schema = entry.at("inputSchema");
+        CHECK(schema.at("type") == "object");
+        CHECK_FALSE(schema.at("properties").contains("include_view"));
+        CHECK_FALSE(schema.at("properties").contains("prompt"));
+        REQUIRE_FALSE(entry.at("description").get<std::string>().empty());
+        chat_index[name] = schema;
+    }
+
+    // Serialize the two native wire formats locally. No client or transport is involved.
+    for (const auto provider : {AI::Provider::Anthropic, AI::Provider::OpenRouter}) {
+        const auto history = json::array({AI::chat_user_message(provider, "Hello")});
+        const auto native  = [&](AI::DesignToolMode mode) {
+            const auto body = AI::make_chat_request(provider, AI::provider_info(provider).default_model, history, {}, mode);
+            const auto request = json::parse(body);
+            json       schemas = json::object();
+            for (const auto& entry : request.at("tools")) {
+                const bool  completions = AI::uses_chat_completions(provider);
+                const auto& item        = completions ? entry.at("function") : entry;
+                if (item.at("name") == "get_print_context")
+                    CHECK(item.at("description").get<std::string>().find("changed_settings") != std::string::npos);
+                const auto key = item.at("name").get<std::string>();
+                REQUIRE_FALSE(schemas.contains(key));
+                schemas[key] = item.at(completions ? "parameters" : "input_schema");
+            }
+            return schemas;
+        };
+        const auto all = native(AI::DesignToolMode::Normal);
+        json extra = json::array();
+        AI::McpCommands::append(extra);
+        REQUIRE(all.size() == 23);
+        REQUIRE(index.size() == 20 + 3 + extra.size());
+        const std::set<std::string> discovery = {"tool_list", "tool_describe", "tool_call"};
+        for (const auto& entry : extra) {
+            const auto key = entry.at("name").get<std::string>();
+            INFO(key);
+            CHECK(all.contains(key) == (discovery.count(key) != 0));
+            CHECK(chat_index.at(key) == entry.at("inputSchema"));
+        }
+        for (const auto* key : {"get_assistant_status", "discard_design_draft"}) {
+            CHECK_FALSE(all.contains(key));
+            CHECK(chat_index.at(key) == index.at(key).at("inputSchema"));
+        }
+        for (const auto& [name, schema] : all.items()) {
+            INFO(name);
+            REQUIRE(index.contains(name));
+            CHECK(chat_index.at(name) == schema);
+            auto input = index.at(name).at("inputSchema");
+            auto& args = input.at("properties");
+            const bool cad = name == "generate_model" || name == "repair_model" || name == "edit_model_code";
+            CHECK(args.contains("include_view") == cad);
+            CHECK(args.contains("prompt") == (name == "generate_model"));
+            if (cad) {
+                CHECK(args.at("include_view").at("type") == "boolean");
+                CHECK(args.at("include_view").at("default") == false);
+                args.erase("include_view");
+                const json::json_pointer feature("/properties/design/properties/parts/items/properties/features/items");
+                const auto guidance = input.at(feature).at("description").get<std::string>();
+                for (const auto& kind : input.at(feature).at("properties").at("kind").at("enum"))
+                    CHECK(guidance.find(kind.get<std::string>()) != std::string::npos);
+                input.at(feature).at("description") = all.at("generate_model").at(feature).at("description");
+            }
+            if (name == "propose_settings") {
+                auto& changes = args.at("changes");
+                CHECK(changes.at("minItems") == 1);
+                changes.erase("minItems");
+                auto& change = changes.at("items").at("properties");
+                for (const char* key : {"key", "why", "reference"}) {
+                    CHECK(change.at(key).at("minLength") == 1);
+                    change.at(key).erase("minLength");
+                }
+                CHECK(args.at("explanation").at("minLength") == 1);
+                args.at("explanation").erase("minLength");
+                CHECK(change.at("value").at("description").get<std::string>().find("array") != std::string::npos);
+                change.at("value").erase("description");
+            }
+            if (name == "generate_model") {
+                CHECK(args.at("prompt").at("type") == "string");
+                CHECK(args.at("prompt").at("maxLength") == 8000);
+                args.erase("prompt");
+                CHECK(input.at("if").at("required") == json::array({"alternative_code"}));
+                CHECK(input.at("then").at("required") == json::array({"design"}));
+                CHECK(input.at("then").at("properties").at("object_id").at("const") == "");
+                input.erase("if");
+                input.erase("then");
+                args.at("alternative_code").at("description") = schema.at("properties").at("alternative_code").at("description");
+            }
+            if (name == "repair_model") {
+                const auto spec   = native(AI::DesignToolMode::Specification).at(name);
+                const auto repair = native(AI::DesignToolMode::Repair).at(name);
+                REQUIRE(repair == schema);
+                REQUIRE(args.size() == 3);
+                CHECK(args.at("design") == spec.at("properties").at("design"));
+                CHECK(args.at("edits") == repair.at("properties").at("edits"));
+                const auto& probe = args.at("probe");
+                CHECK(probe.at("properties") == repair.at("properties").at("probe").at("properties"));
+                CHECK(probe.at("required") == json::array({"part", "center_mm"}));
+                CHECK(probe.at("additionalProperties") == false);
+                CHECK(probe.at("minProperties") == 3);
+                CHECK(probe.at("maxProperties") == 3);
+                CHECK(input.at("minProperties") == 1);
+                CHECK(input.at("maxProperties") == 2);
+                CHECK(input.at("if").at("required") == json::array({"include_view"}));
+                CHECK(input.at("then").at("minProperties") == 2);
+                CHECK(input.at("else").at("maxProperties") == 1);
+            } else
+                CHECK(input == schema);
+        }
+    }
+
+    for (const auto* action : {"get_assistant_status", "discard_design_draft"}) {
+        const auto& schema = index.at(action).at("inputSchema");
+        CHECK(schema.at("properties").empty());
+        CHECK_FALSE(schema.contains("required"));
+    }
+    for (const auto* action : {"get_assistant_status", "get_model_context", "read_gcode", "search_settings"})
+        CHECK(index.at(action).at("annotations").at("readOnlyHint") == true);
+    for (const auto* action : {"discard_design_draft", "generate_model", "slice_plate", "propose_settings", "propose_model_operation"})
+        CHECK(index.at(action).at("annotations").at("readOnlyHint") == false);
+    const auto& proposals = index.at("propose_settings").at("inputSchema").at("properties");
+    CHECK(proposals.at("outcome").at("enum") == json::array({"propose_changes"}));
+    const auto context_help = index.at("get_print_context").at("description").get<std::string>();
+    CHECK(context_help.find("current_settings") != std::string::npos);
+    CHECK(context_help.find("changed_settings") == std::string::npos);
+    for (const auto* action : {"edit_model_code", "generate_model"})
+        CHECK(index.at(action).at("description").get<std::string>().find("updated design") != std::string::npos);
+    CHECK(index.at("read_gcode").at("inputSchema").at("required") == json::array({"slice_id"}));
+    CHECK(index.at("ask_user").at("inputSchema").at("properties").at("options").at("maxItems") == 4);
+    CHECK_FALSE(chat_index.contains("preview_resolve"));
+    CHECK_FALSE(AI::is_workspace_tool("preview_resolve"));
+    CHECK_FALSE(AI::is_model_alias("preview_resolve"));
+    const auto& preview = index.at("preview_resolve").at("inputSchema");
+    CHECK(preview.at("required") == json::array({"action", "preview_id"}));
+    CHECK(preview.at("properties").at("action").at("enum") == json::array({"apply", "dismiss"}));
+    CHECK(preview.at("properties").at("preview_id").at("minLength") == 1);
+    CHECK(index.at("get_assistant_status").at("description").get<std::string>().find("preview_id") != std::string::npos);
+    CHECK(index.at("ask_user").at("description").get<std::string>().find("in your client") != std::string::npos);
+    CHECK(index.at("window_screenshot").at("description").get<std::string>().find("with user approval") == std::string::npos);
+    CHECK(AI::mcp_tool_definitions() == tools);
+}
+
+TEST_CASE("MCP distinguishes sensitive reads, additions, replacements and delegated operations", "[AIPrintAssistant][MCP][fast]")
+{
+    json index = json::object();
+    for (const auto& entry : AI::shared_tool_registry())
+        index[entry.at("name").get<std::string>()] = entry;
+    const auto verify = [&](const std::string& name, bool read, bool destructive, bool idempotent, bool external, const char* level) {
+        INFO(name);
+        const auto& entry = index.at(name);
+        const auto& hints = entry.at("annotations");
+        CHECK(hints.at("readOnlyHint") == read);
+        CHECK(hints.at("destructiveHint") == destructive);
+        CHECK(hints.at("idempotentHint") == idempotent);
+        CHECK(hints.at("openWorldHint") == external);
+        CHECK(entry.at("_meta").at("com.snapmaker/riskLevel") == level);
+    };
+    for (const auto* name : {"search_knowledge", "tool_list", "tool_describe", "window_list"})
+        verify(name, true, false, true, false, "low");
+    verify("plate_list", true, false, true, false, "medium");
+    for (const auto* name : {"read_gcode", "get_model_source", "get_model_context"})
+        verify(name, true, false, true, false, "high");
+    verify("window_screenshot", false, false, true, false, "high");
+    verify("plate_add", false, false, false, false, "medium");
+    verify("plate_lock", false, true, true, false, "medium");
+    for (const auto* name : {"plate_rename", "object_transform"})
+        verify(name, false, true, false, false, "medium");
+    for (const auto* name : {"plate_delete", "object_delete", "action_run", "preview_resolve", "undo", "redo", "filament_delete"})
+        verify(name, false, true, false, false, "critical");
+    for (const auto* name : {"project_save", "project_export", "preset_export"})
+        verify(name, false, true, false, true, "high");
+    for (const auto* name : {"project_new", "project_open", "part_replace", "object_reload_from_disk", "tool_call", "propose_model_operation"})
+        verify(name, false, true, false, true, "critical");
+    const auto deletion = index.at("plate_delete").at("_meta").at("com.snapmaker/risk").get<std::string>();
+    CHECK(deletion.find("plate_list") != std::string::npos);
+    CHECK(deletion.find("contents") != std::string::npos);
+    CHECK(deletion.find("outside the preview") != std::string::npos);
+}
+
+TEST_CASE("Assistant discovers relevant workspace tools from the latest user request", "[AIPrintAssistant][MCP][fast]")
+{
+    const auto& registry = AI::chat_tool_registry();
+    json schemas = json::object();
+    for (const auto& item : registry)
+        schemas[item.at("name").get<std::string>()] = item.at("inputSchema");
+
+    for (const auto provider : {AI::Provider::OpenRouter, AI::Provider::Anthropic}) {
+        INFO(AI::provider_info(provider).name);
+        const auto model = AI::provider_info(provider).default_model;
+        const bool completions = AI::uses_chat_completions(provider);
+        const auto advertised = [&](const json& history) {
+            const auto request = json::parse(AI::make_chat_request(provider, model, history));
+            const auto& tools = request.at("tools");
+            REQUIRE(tools.size() <= 31);
+            std::set<std::string> names;
+            for (const auto& entry : tools) {
+                const auto& item = completions ? entry.at("function") : entry;
+                const auto name = item.at("name").get<std::string>();
+                INFO(name);
+                REQUIRE(names.insert(name).second);
+                REQUIRE(schemas.contains(name));
+                CHECK(item.at(completions ? "parameters" : "input_schema") == schemas.at(name));
+                CHECK_FALSE(item.contains("annotations"));
+                CHECK_FALSE(item.contains("inputSchema"));
+            }
+            return names;
+        };
+        const auto for_text = [&](const std::string& text) {
+            return advertised(json::array({AI::chat_user_message(provider, text)}));
+        };
+        const auto baseline = for_text("Hello");
+        REQUIRE(baseline.size() == 23);
+        for (const auto* key : {"tool_list", "tool_describe", "tool_call"})
+            CHECK(baseline.count(key) == 1);
+        for (const auto* prompt : {"Rename plate 2 to Blue", "把第2个盘重命名为蓝色"}) {
+            INFO(prompt);
+            const auto names = for_text(prompt);
+            CHECK(names.count("plate_list") == 1);
+            CHECK(names.count("plate_rename") == 1);
+            CHECK(std::includes(names.begin(), names.end(), baseline.begin(), baseline.end()));
+        }
+        CHECK(for_text("Show installed printer profiles").count("printer_list_models") == 1);
+        CHECK(for_text("Center the selected object").count("object_center") == 1);
+        CHECK(for_text("Export the project as STL").count("project_export") == 1);
+        CHECK(for_text("帮我把模型自动排版").count("object_arrange") == 1);
+        const auto named = for_text("get_assistant_status discard_design_draft object_rename object_rename");
+        for (const auto* key : {"get_assistant_status", "discard_design_draft", "object_rename"})
+            CHECK(named.count(key) == 1);
+        const auto many = for_text("plate_add plate_select plate_rename plate_list object_center object_drop object_mirror "
+                                   "object_clone object_cut object_list part_add filament_list project_save project_export");
+        CHECK(many.size() == 31);
+        CHECK(std::includes(many.begin(), many.end(), baseline.begin(), baseline.end()));
+
+        // Anthropic sends tool results as user messages. Neither their payload
+        // nor synthetic application text is a new request to choose actions.
+        const auto poison = "project_open plate_delete filament_delete";
+        const json plate = {{"objects", json::array({{{"id", "3"}, {"name", poison}}})}};
+        const auto current = AI::chat_turn_message(provider, "Center the selected object", {}, nullptr, plate);
+        json history = json::array({AI::chat_user_message(provider, "Export the project as STL"),
+                                    {{"role", "assistant"}, {"content", poison}}, current});
+        const auto selected = for_text("Center the selected object");
+        CHECK(advertised(history) == selected);
+        const AI::ChatToolCall call{"read_1", "get_model_context", json::object()};
+        if (completions)
+            history.push_back({{"role", "assistant"}, {"content", nullptr},
+                               {"tool_calls", {{{"id", call.id}, {"type", "function"},
+                                                {"function", {{"name", call.name}, {"arguments", "{}"}}}}}}});
+        else
+            history.push_back({{"role", "assistant"},
+                               {"content", {{{"type", "tool_use"}, {"id", call.id}, {"name", call.name}, {"input", call.arguments}}}}});
+        history.push_back(AI::chat_tool_result(provider, call, plate));
+        CHECK(advertised(history) == selected);
+        history.push_back(AI::chat_user_message(provider, "[Application event]\nplate_delete"));
+        history.push_back(AI::chat_user_message(provider, "[Application evidence]\nproject_open"));
+        CHECK(advertised(history) == selected);
+        history.push_back(AI::chat_turn_message(provider, "Hello", {{"image/png", "YWJj", 1, 1}}, nullptr, plate));
+        CHECK(advertised(history) == baseline);
+    }
+}
+
+TEST_CASE("Assistant permissions distinguish a missing setting from corrupt saved restrictions",
+          "[AIPrintAssistant][MCP][AIToolPermissions][fast]")
+{
+    namespace P = AI::Permissions;
+    using Mode  = P::Mode;
+    const auto fresh = P::parse("");
+    CHECK(fresh.mode == Mode::ApproveForMe);
+    CHECK(fresh.mcp_mode == Mode::AgentManaged);
+    CHECK(P::parse("", true).mode == Mode::AgentManaged);
+    CHECK(fresh.blocked.empty());
+    CHECK(fresh.ask.empty());
+    CHECK(fresh.allows("plate_add"));
+    CHECK(P::automatic(fresh, "plate_add"));
+    CHECK_FALSE(fresh.allows("unknown_action"));
+    CHECK_FALSE(fresh.allows_call("unknown_action", json::object()));
+    CHECK_FALSE(fresh.allows_call("plate_list", nullptr));
+
+    for (const auto* legacy : {"read_only", "assisted", "autonomous"}) {
+        const auto saved = json{{"mode", legacy}, {"blocked", {"plate_add", "former_tool", "object_list"}},
+                                {"allowed", {"plate_add", "plate_lock", "former_tool", "project_save", "undo"}}}.dump();
+        const auto expected = std::string(legacy) == "read_only" ? Mode::ReadOnly : Mode::AskFirst;
+        for (const bool mcp : {true, false}) {
+            const auto migrated = P::parse(saved, mcp);
+            const auto remote = expected == Mode::ReadOnly ? Mode::ReadOnly : Mode::AgentManaged;
+            CHECK(migrated.mode == (mcp ? remote : expected));
+            CHECK(migrated.mcp_mode == remote);
+            CHECK((migrated.blocked == std::set<std::string>{"plate_add", "object_list"}));
+            CHECK(migrated.ask.empty());
+            CHECK(P::automatic(migrated, "plate_lock") == (mcp && remote == Mode::AgentManaged));
+        }
+    }
+
+    for (const auto chat : {Mode::ReadOnly, Mode::AskFirst, Mode::ApproveForMe, Mode::FullAccess}) {
+        for (const auto mcp : {Mode::ReadOnly, Mode::AskFirst, Mode::ApproveForMe, Mode::FullAccess, Mode::AgentManaged}) {
+            auto policy     = fresh;
+            policy.mode     = chat;
+            policy.mcp_mode = mcp;
+            policy.blocked  = {"plate_add", "get_model_source"};
+            policy.ask      = {"plate_add", "plate_rename", "plate_list", "project_save", "unknown_tool"};
+            const auto saved = P::serialize(policy);
+            CHECK(saved.find("full_access") == std::string::npos);
+            const auto restored = P::parse(saved);
+            CHECK(restored.mode == (chat == Mode::FullAccess ? Mode::AskFirst : chat));
+            CHECK(restored.mcp_mode == (mcp == Mode::ReadOnly ? Mode::ReadOnly : Mode::AgentManaged));
+            CHECK(P::parse(saved, true).mode == restored.mcp_mode);
+            CHECK(restored.blocked == policy.blocked);
+            CHECK(restored.ask == std::set<std::string>{"plate_rename"});
+            CHECK(P::serialize(restored) == saved);
+        }
+    }
+    for (const auto* old_mode : {"ask_first", "approve_for_me", "agent_managed", "full_access", "read_only"}) {
+        const auto encoded = json{{"mode", "ask_first"}, {"mcp_mode", old_mode}, {"blocked", {"undo"}}, {"ask", {"plate_add"}}}.dump();
+        const auto remote = P::parse(encoded, true);
+        const auto local  = P::parse(encoded);
+        CHECK(local.mode == Mode::AskFirst);
+        CHECK(P::needs_confirmation(local, "plate_add", json::object()));
+        CHECK_FALSE(remote.allows("undo"));
+        CHECK_FALSE(local.allows("preview_resolve"));
+        const bool inspect = std::string(old_mode) == "read_only";
+        CHECK(remote.allows("preview_resolve") == !inspect);
+        CHECK(remote.allows("plate_delete") == !inspect);
+        if (!inspect) {
+            CHECK_FALSE(P::needs_confirmation(remote, "plate_add", json::object()));
+            CHECK_FALSE(P::needs_confirmation(remote, "window_screenshot", json::object()));
+            CHECK_FALSE(P::needs_confirmation(remote, "tool_call", {{"tool", "plate_delete"}}));
+            CHECK_FALSE(P::needs_confirmation(remote, "request_edit_scope", {{"scope","process"}}));
+            CHECK_FALSE(P::needs_confirmation(remote, "propose_settings", json::object(), true));
+        }
+    }
+    const auto forged = P::parse(R"({"mode":"full_access","mcp_mode":"full_access","blocked":["plate_add"],"ask":["slice_plate"]})");
+    CHECK(forged.mode == Mode::AskFirst);
+    CHECK(forged.mcp_mode == Mode::AgentManaged);
+    CHECK_FALSE(forged.allows("plate_add"));
+    CHECK(forged.ask.count("slice_plate") == 1);
+
+    for (const auto* damaged :
+         {" ", "null", "{", "[]", "{}", R"({"mode":"autonomous","blocked":[]})", R"({"mode":"unknown","blocked":[],"allowed":[]})",
+          R"({"mode":"autonomous","blocked":["object_list",4],"allowed":[]})", R"({"mode":"autonomous","blocked":[],"allowed":true})",
+          R"({"mode":"read_only","mode":"autonomous","blocked":[],"allowed":["plate_add"]})",
+          R"({"mode":"agent_managed","mcp_mode":"agent_managed","blocked":[],"ask":[]})",
+          R"({"mode":"ask_first","mcp_mode":"invalid","blocked":[],"ask":[]})",
+          R"({"mode":"ask_first","mcp_mode":"read_only","blocked":[],"ask":["plate_add",0]})",
+          R"({"mode":"approve_for_me","mcp_mode":"read_only","blocked":[],"ask":[],"ask":[]})"}) {
+        INFO(damaged);
+        const auto policy = AI::Permissions::parse(damaged);
+        CHECK(policy.mode == Mode::ReadOnly);
+        CHECK_FALSE(policy.allows("plate_add"));
+        CHECK_FALSE(policy.allows("object_list"));
+        CHECK_FALSE(AI::Permissions::automatic(policy, "plate_add"));
+    }
+}
+
+TEST_CASE("Permission modes check every registry entry and the dispatch target", "[AIPrintAssistant][MCP][AIToolPermissions][fast]")
+{
+    namespace P = AI::Permissions;
+    P::Policy read, ask, routine, full;
+    read.mode = P::Mode::ReadOnly;
+    ask.mode  = P::Mode::AskFirst;
+    full.mode = P::Mode::FullAccess;
+    const std::set<std::string> mandatory = {"project_new", "project_open", "project_import", "project_save", "project_export",
+                                             "preset_save", "preset_import", "preset_export", "object_reload_from_disk",
+                                             "part_replace", "window_screenshot", "preview_resolve"};
+    for (const auto& entry : AI::shared_tool_registry()) {
+        const auto key = entry.at("name").get<std::string>();
+        INFO(key);
+        const bool lookup = entry.at("annotations").at("readOnlyHint").get<bool>();
+        CHECK(read.allows(key) == (lookup || key == "tool_call"));
+        CHECK_FALSE(P::automatic(read, key));
+        CHECK_FALSE(P::automatic(ask, key));
+        CHECK(P::mandatory(key) == (mandatory.count(key) != 0));
+        CHECK(P::can_ask(key) == (!lookup && key != "ask_user" && !P::mandatory(key)));
+        CHECK(P::automatic(full, key) == (P::can_ask(key) && !P::conditional(key)));
+        if (lookup) {
+            for (const auto* mode : {&read, &ask, &routine, &full}) {
+                CHECK_FALSE(P::needs_confirmation(*mode, key, json::object()));
+                CHECK_FALSE(P::needs_confirmation(*mode, "tool_call", {{"tool", key}}));
+            }
+        } else if (key != "ask_user") {
+            CHECK(P::needs_confirmation(ask, key, json::object()));
+            if (P::mandatory(key))
+                CHECK(P::needs_confirmation(full, key, json::object()));
+        }
+        full.ask = {key};
+        CHECK_FALSE(P::automatic(full, key));
+        full.blocked = {key};
+        CHECK_FALSE(full.allows(key));
+        CHECK_FALSE(P::automatic(full, key));
+        full.ask.clear();
+        full.blocked.clear();
+    }
+    CHECK(P::mandatory("future_write"));
+    CHECK_FALSE(P::automatic(full, "future_write"));
+    CHECK(read.allows_call("tool_call", {{"tool", "plate_list"}}));
+    CHECK(read.allows_call("tool_call", {{"tool", "get_model_context"}, {"args", json::object()}}));
+    CHECK_FALSE(read.allows_call("tool_call", {{"tool", "plate_add"}}));
+    CHECK_FALSE(read.allows_call("tool_call", {{"tool", "discard_design_draft"}}));
+    CHECK_FALSE(read.allows_call("tool_call", {{"tool", "tool_call"}, {"args", {{"tool", "plate_list"}}}}));
+    CHECK_FALSE(read.allows_call("tool_call", {{"tool", "unknown_action"}}));
+    CHECK_FALSE(read.allows_call("tool_call", {{"tool", "plate_list"}, {"args", nullptr}}));
+    read.blocked.insert("plate_list");
+    CHECK_FALSE(read.allows_call("tool_call", {{"tool", "plate_list"}}));
+    read.blocked.insert("tool_call");
+    CHECK_FALSE(read.allows_call("tool_call", {{"tool", "get_model_context"}}));
+    CHECK(read.allows("get_model_context"));
+}
+
+TEST_CASE("Approval depends on the resolved action, target and explicit ask rules", "[AIPrintAssistant][MCP][AIToolPermissions][fast]")
+{
+    namespace P = AI::Permissions;
+    P::Policy routine, full;
+    full.mode = P::Mode::FullAccess;
+    const auto check_call = [&](const std::string& name, const json& args, bool confirm, bool global = false) {
+        INFO(name << " " << args.dump());
+        const json envelope = {{"tool", name}, {"args", args}};
+        P::Policy ask;
+        ask.mode = P::Mode::AskFirst;
+        for (const auto* policy : {&ask, &routine, &full}) {
+            INFO(P::mode_name(policy->mode));
+            const bool wanted = policy == &ask || (policy == &routine && confirm);
+            CHECK(policy->allows_call(name, args));
+            CHECK(P::needs_confirmation(*policy, name, args, global) == wanted);
+            CHECK(P::needs_confirmation(*policy, "tool_call", envelope, global) == wanted);
+        }
+    };
+
+    for (const auto* key : {"plate_add", "plate_rename", "plate_lock", "plate_select", "object_select", "view_set",
+                            "object_transform", "object_add_primitive", "object_arrange", "slice_plate", "plate_slice"})
+        check_call(key, json::object(), false);
+    for (const auto* key : {"plate_delete", "object_delete", "object_cut", "object_split", "part_boolean", "undo", "redo",
+                            "preferences_set", "preset_select", "edit_model_code", "object_fix"})
+        check_call(key, json::object(), true);
+    for (const auto* key : {"propose_settings", "settings_set"}) {
+        check_call(key, json::object(), false);
+        check_call(key, json::object(), true, true);
+    }
+    check_call("request_edit_scope", {{"scope", "object"}}, false);
+    check_call("request_edit_scope", {{"scope", "process"}}, true);
+    check_call("request_edit_scope", {{"scope", "filament"}}, true);
+    check_call("generate_model", {{"object_id", ""}}, false);
+    check_call("generate_model", {{"object_id", "17"}}, true);
+    check_call("repair_model", json::object(), false);
+    check_call("repair_model", json::object(), true, true);
+    check_call("object_arrange", {{"fill_object", 0}}, true);
+    check_call("window_open", {{"window", "preferences"}}, true);
+    CHECK(P::needs_confirmation(full, "window_open", {{"window", "preset_bundle"}}));
+
+    const auto model = [](const std::string& op, json parameters = json::object()) {
+        return json{{"operation", op}, {"parameters", std::move(parameters)}};
+    };
+    for (const auto* op : {"cut", "split_parts", "delete", "boolean", "simplify", "reset_layer_heights"})
+        check_call("propose_model_operation", model(op), true);
+    for (const auto* op : {"transform", "add_primitive", "rename", "duplicate", "drop_to_bed"})
+        check_call("propose_model_operation", model(op), false);
+    for (const auto action : {std::string("arrange"), std::string("orient"), std::string("split_objects"), std::string("fill_bed")}) {
+        const bool review = action != "arrange" && action != "orient";
+        check_call("action_run", {{"id", action}}, review);
+        check_call("propose_model_operation", model("native_action", {{"action", action}}), review);
+    }
+    check_call("propose_model_operation", model("open_editor", {{"editor", "move"}}), true);
+
+    full.ask = {"object_delete", "object_arrange", "object_cut", "plate_slice", "propose_settings", "object_mirror"};
+    const auto prompt = [&](const std::string& name, json args = json::object()) {
+        CHECK(full.allows_call(name, args));
+        return P::needs_confirmation(full, name, args);
+    };
+    CHECK(prompt("slice_plate"));
+    CHECK(prompt("settings_set"));
+    CHECK(prompt("action_run", {{"id", "arrange"}}));
+    CHECK(prompt("propose_model_operation", model("delete")));
+    CHECK(prompt("propose_model_operation", model("open_editor", {{"editor", "cut"}})));
+    CHECK(prompt("propose_model_operation", model("transform", {{"mode", "mirror"}})));
+    CHECK_FALSE(prompt("propose_model_operation", model("transform", {{"mode", "move"}})));
+    CHECK_FALSE(prompt("action_run", {{"id", "orient"}}));
+    full.ask = {"tool_call"};
+    CHECK(prompt("tool_call", {{"tool", "plate_add"}}));
+    CHECK_FALSE(prompt("tool_call", {{"tool", "plate_list"}}));
+    CHECK_FALSE(prompt("plate_add"));
+    full.ask = {"propose_model_operation"};
+    CHECK(prompt("object_add_primitive"));
+    CHECK(prompt("object_transform"));
+    CHECK_FALSE(prompt("object_select"));
+    full.blocked.insert("object_transform");
+    CHECK_THROWS_AS(P::require_allowed(full, "object_transform", json::object()), P::Denied);
+}
+
+TEST_CASE("Assistant blocks alternate command names without disabling unrelated operations",
+          "[AIPrintAssistant][MCP][AIToolPermissions][fast]")
+{
+    AI::Permissions::Policy policy;
+    for (const auto& pair : {std::pair{"slice_plate", "plate_slice"}, std::pair{"get_slice_context", "plate_slice_stats"},
+                             std::pair{"propose_settings", "settings_set"}}) {
+        for (const auto* denied : {pair.first, pair.second}) {
+            INFO(denied);
+            policy.blocked = {denied};
+            CHECK_FALSE(policy.allows(pair.first));
+            CHECK_FALSE(policy.allows(pair.second));
+            CHECK_FALSE(policy.allows_call("tool_call", {{"tool", pair.second}}));
+            CHECK(policy.allows("get_model_context"));
+        }
+    }
+    policy.blocked = {"get_assistant_status"};
+    CHECK_FALSE(policy.allows("app_state"));
+    CHECK_FALSE(policy.allows("discard_design_draft"));
+    CHECK_FALSE(policy.allows_call("tool_call", {{"tool", "discard_design_draft"}}));
+    CHECK(policy.allows("plate_list"));
+    policy.blocked = {"preset_export", "printer_list_models"};
+    CHECK_FALSE(policy.allows_call("window_open", {{"window", "preset_bundle"}}));
+    CHECK(policy.allows_call("window_open", {{"window", "preferences"}}));
+    CHECK_FALSE(policy.allows_call("preset_list", {{"type", "printer"}}));
+    CHECK(policy.allows_call("preset_list", {{"type", "process"}}));
+    policy.blocked = {"propose_model_operation"};
+    for (const auto* key : {"object_add_primitive", "object_center", "object_transform", "part_add", "object_assemble", "object_delete",
+                            "object_cut", "part_boolean", "filament_add_mixed", "action_run"})
+        CHECK_FALSE(policy.allows(key));
+    CHECK(policy.allows("object_list"));
+    CHECK(policy.allows("filament_list"));
+    CHECK(policy.allows("object_select"));
+}
+
+TEST_CASE("Assistant permissions follow nested model operations, editors and workspace actions",
+          "[AIPrintAssistant][MCP][AIToolPermissions][fast]")
+{
+    AI::Permissions::Policy policy;
+    const auto              model = [&](const std::string& op, json parameters = json::object(), const std::string& object_id = "7") {
+        const json args    = {{"operation", op}, {"object_id", object_id}, {"parameters", parameters}};
+        const auto allowed = policy.allows_call("propose_model_operation", args);
+        CHECK(policy.allows_call("tool_call", {{"tool", "propose_model_operation"}, {"args", args}}) == allowed);
+        return allowed;
+    };
+    const auto editor = [&](const std::string& key) { return model("open_editor", {{"editor", key}}); };
+    const auto action = [&](const std::string& key) {
+        const bool allowed = model("native_action", {{"action", key}});
+        CHECK(policy.allows_call("action_run", {{"id", key}}) == allowed);
+        return allowed;
+    };
+    for (const auto& entry : AI::model_tool_catalog()) {
+        const auto op = entry.at("operation").get<std::string>();
+        INFO(op);
+        if (op == "open_editor" || op == "native_action") {
+            const auto key = op == "open_editor" ? "editor" : "action";
+            for (const auto& choice : entry.at("parameters").at("properties").at(key).at("enum")) {
+                const auto value = choice.get<std::string>();
+                INFO(value);
+                CHECK((op == "open_editor" ? editor(value) : action(value)));
+            }
+        } else
+            CHECK(model(op));
+    }
+    CHECK_FALSE(model("unknown_operation"));
+    CHECK_FALSE(editor("unknown_editor"));
+    CHECK_FALSE(action("unknown_action"));
+    policy.blocked = {"object_cut", "object_delete", "part_boolean", "object_paint", "filament_add_mixed"};
+    for (const auto* op : {"cut", "delete", "boolean", "paint_surface", "create_mix", "match_color"})
+        CHECK_FALSE(model(op));
+    for (const auto* key : {"cut", "boolean", "color_paint", "seam", "fuzzy_skin", "supports", "color_mixing"})
+        CHECK_FALSE(editor(key));
+    CHECK(model("rename"));
+    CHECK(editor("measure"));
+    policy.blocked = {"object_transform"};
+    CHECK_FALSE(model("transform", {{"mode", "move"}}));
+    CHECK_FALSE(policy.allows("object_mirror"));
+    CHECK_FALSE(policy.allows("object_center"));
+    for (const auto* key : {"move", "rotate", "scale"})
+        CHECK_FALSE(editor(key));
+    policy.blocked = {"object_mirror", "object_drop"};
+    CHECK_FALSE(model("transform", {{"mode", "mirror"}}));
+    CHECK_FALSE(model("transform", {{"mode", "move"}, {"drop_to_bed", true}}));
+    CHECK(model("transform", {{"mode", "move"}}));
+    CHECK_FALSE(policy.allows_call("object_transform", {{"translate", {1, 0, 0}}}));
+    CHECK(policy.allows_call("object_transform", {{"translate", {1, 0, 0}}, {"drop_to_bed", false}}));
+    policy.blocked = {"part_add"};
+    CHECK_FALSE(model("add_primitive"));
+    CHECK(model("add_primitive", json::object(), ""));
+    policy.blocked = {"object_add_primitive"};
+    CHECK(model("add_primitive"));
+    CHECK_FALSE(model("add_primitive", json::object(), ""));
+    policy.blocked = {"object_arrange", "object_auto_orient", "object_assemble"};
+    for (const auto* key : {"arrange", "fill_bed", "orient", "merge_objects"})
+        CHECK_FALSE(action(key));
+    CHECK(action("split_objects"));
+    policy.blocked = {"action_run"};
+    CHECK_FALSE(action("arrange"));
+    CHECK_FALSE(policy.allows("object_arrange"));
+    CHECK_FALSE(policy.allows_call("object_split", {{"into", "objects"}}));
+    CHECK(policy.allows_call("object_split", {{"into", "parts"}}));
+    CHECK(model("split_parts"));
+}
+
+TEST_CASE("Assistant enforces restrictions at both the dispatcher and canonical operation",
+          "[AIPrintAssistant][MCP][AIToolPermissions][fast]")
+{
+    namespace P = AI::Permissions;
+    P::Policy  policy;
+    auto       require = [&](const std::string& name, const json& args) { P::require_allowed(policy, name, args); };
+    const auto pass    = [&](const std::string& tool, json args) {
+        const json envelope = {{"tool", tool}, {"args", args}};
+        P::require_allowed(policy, "tool_call", envelope);
+        auto name = std::string("tool_call");
+        auto data = envelope;
+        AI::McpCommands::resolve_call(AI::shared_tool_registry(), name, data);
+        P::require_allowed(policy, name, data);
+    };
+
+    policy.mode = P::Mode::ReadOnly;
+    CHECK_NOTHROW(pass("plate_list", json::object()));
+    CHECK_THROWS_AS(pass("tool_call", {{"tool", "plate_list"}}), std::runtime_error);
+    CHECK_THROWS_AS(pass("plate_delete", {{"plate", 1}}), std::runtime_error);
+    CHECK_THROWS_AS(require("plate_delete", {{"plate", 1}}), std::runtime_error);
+    CHECK_THROWS_AS(require("new_unknown_tool", json::object()), std::runtime_error);
+    for (const auto& entry : AI::shared_tool_registry()) {
+        const auto key = entry.at("name").get<std::string>();
+        INFO(key);
+        if (entry.at("annotations").at("readOnlyHint").get<bool>()) {
+            CHECK_NOTHROW(require(key, json::object()));
+            CHECK_NOTHROW(pass(key, json::object()));
+        } else if (key != "tool_call") {
+            CHECK_THROWS_AS(require(key, json::object()), std::runtime_error);
+            CHECK_THROWS_AS(pass(key, json::object()), std::runtime_error);
+        }
+    }
+
+    policy.mode    = P::Mode::FullAccess;
+    policy.blocked = {"tool_call"};
+    CHECK_NOTHROW(require("plate_list", json::object()));
+    CHECK_THROWS_AS(pass("plate_list", json::object()), std::runtime_error);
+    policy.blocked = {"object_delete", "action_run", "settings_set"};
+    CHECK_THROWS_AS(pass("propose_model_operation", {{"operation", "delete"}, {"parameters", json::object()}}), std::runtime_error);
+    CHECK_THROWS_AS(pass("propose_model_operation", {{"operation", "set_modifier_settings"}, {"parameters", json::object()}}),
+                    std::runtime_error);
+    CHECK_THROWS_AS(pass("propose_model_operation",
+                         {{"operation", "add_feature_modifier"}, {"parameters", {{"settings", {{"wall_loops", 3}}}}}}),
+                    std::runtime_error);
+    CHECK_THROWS_AS(pass("object_assemble", json::object()), std::runtime_error);
+    CHECK_NOTHROW(pass("object_rename", {{"object", 0}, {"name", "New name"}}));
+
+    policy.blocked = {"generate_model"};
+    CHECK_FALSE(P::allows(policy, "edit_model_code"));
+    CHECK_THROWS_AS(pass("repair_model", json::object()), std::runtime_error);
+    CHECK_NOTHROW(pass("get_model_source", {{"object_id", "9"}}));
+    policy.blocked = {"edit_model_code"};
+    CHECK_THROWS_AS(pass("generate_model", {{"object_id", "9"}}), std::runtime_error);
+    CHECK_NOTHROW(pass("generate_model", {{"object_id", ""}}));
+}
+
+TEST_CASE("Provider requests respect tool permissions without changing the advertised MCP catalog",
+          "[AIPrintAssistant][MCP][AIToolPermissions][fast]")
+{
+    namespace P         = AI::Permissions;
+    const auto baseline = AI::mcp_tool_definitions();
+    P::Policy  read_only;
+    read_only.mode = P::Mode::ReadOnly;
+    read_only.blocked.insert("get_model_source");
+
+    for (const auto provider : {AI::Provider::OpenRouter, AI::Provider::Anthropic}) {
+        INFO(AI::provider_info(provider).name);
+        const auto tools_for = [&](const P::Policy& policy, AI::DesignToolMode mode = AI::DesignToolMode::Normal) {
+            const auto history = json::array({AI::chat_user_message(provider, "Show plate_list, plate_add and project_save")});
+            const auto request = json::parse(
+                AI::make_chat_request(provider, AI::provider_info(provider).default_model, history, {}, mode, false, false, &policy));
+            std::set<std::string> names;
+            for (const auto& tool : request.value("tools", json::array())) {
+                const auto& item = AI::uses_chat_completions(provider) ? tool.at("function") : tool;
+                const auto  name = item.at("name").get<std::string>();
+                INFO(name);
+                CHECK(P::allows(policy, name));
+                CHECK(names.insert(name).second);
+            }
+            return names;
+        };
+        for (const auto& pair : {std::pair{P::Mode::ReadOnly, "Read-only mode"}, std::pair{P::Mode::AskFirst, "Ask first mode"},
+                                 std::pair{P::Mode::ApproveForMe, "Approve for me mode"}, std::pair{P::Mode::FullAccess, "Full access mode"}}) {
+            P::Policy policy;
+            policy.mode = pair.first;
+            const auto history = json::array({AI::chat_user_message(provider, "Inspect the plate")});
+            const auto body = AI::make_chat_request(provider, AI::provider_info(provider).default_model, history, {},
+                                                    AI::DesignToolMode::Normal, false, false, &policy);
+            CHECK(body.find(pair.second) != std::string::npos);
+        }
+        const auto read = tools_for(read_only);
+        CHECK(read.count("plate_list") == 1);
+        CHECK(read.count("tool_list") == 1);
+        CHECK(read.count("tool_describe") == 1);
+        CHECK(read.count("get_model_source") == 0);
+        CHECK(read.count("plate_add") == 0);
+        CHECK(read.count("project_save") == 0);
+        CHECK(read.count("propose_settings") == 0);
+        CHECK(read.count("generate_model") == 0);
+
+        P::Policy assisted;
+        assisted.blocked    = {"plate_add", "propose_model_operation", "plate_slice", "generate_model", "tool_call"};
+        const auto restricted_history = json::array({AI::chat_user_message(provider, "Inspect the current plate")});
+        auto named = assisted;
+        named.blocked.insert("unregistered_condition");
+        const auto body = AI::make_chat_request(provider, AI::provider_info(provider).default_model, restricted_history, {},
+                                                AI::DesignToolMode::Normal, false, false, &named);
+        CHECK(body.find("explicitly blocked by the user") != std::string::npos);
+        CHECK(body.find("unregistered_condition") == std::string::npos);
+        const auto filtered = tools_for(assisted);
+        CHECK(filtered.count("project_save") == 1);
+        CHECK(filtered.count("slice_plate") == 0);
+        CHECK(filtered.count("propose_model_operation") == 0);
+        CHECK(filtered.count("plate_add") == 0);
+        CHECK(filtered.count("tool_call") == 0);
+        CHECK(tools_for(assisted, AI::DesignToolMode::Create).count("generate_model") == 0);
+        CHECK(tools_for(assisted, AI::DesignToolMode::Repair).count("repair_model") == 0);
+        CHECK(tools_for(P::parse("corrupt")).empty());
+    }
+    CHECK(AI::mcp_tool_definitions() == baseline);
+}
+
+TEST_CASE("Assistant resolves a single tool_call to the same entry as a direct request", "[AIPrintAssistant][MCP][fast]")
+{
+    namespace M = AI::McpCommands;
+    for (const json* registry : {&AI::shared_tool_registry(), &AI::chat_tool_registry()}) {
+        const auto& tools = *registry;
+        const json target = {{"object", 0}, {"object_id", "42"}, {"name", "Left bracket"}};
+        std::string name = "object_rename";
+        json args = target;
+        const auto& direct = M::resolve_call(tools, name, args);
+        CHECK(name == "object_rename");
+        CHECK(args == target);
+        CHECK(direct.at("name") == name);
+        CHECK_FALSE(direct.at("annotations").at("readOnlyHint").get<bool>());
+
+        name = "tool_call";
+        args = {{"tool", "object_rename"}, {"args", target}};
+        const auto& wrapped = M::resolve_call(tools, name, args);
+        CHECK(&wrapped == &direct);
+        CHECK(name == "object_rename");
+        CHECK(args == target);
+        CHECK_NOTHROW(M::validate(args, wrapped.at("inputSchema"), name));
+
+        name = "tool_call";
+        args = {{"tool", "plate_list"}};
+        const auto& read = M::resolve_call(tools, name, args);
+        CHECK(name == "plate_list");
+        CHECK(args == json::object());
+        CHECK(read.at("annotations").at("readOnlyHint") == true);
+
+        const auto resolve = [&](std::string key, json input) { M::resolve_call(tools, key, input); };
+        CHECK_THROWS(resolve("unknown_action", json::object()));
+        CHECK_THROWS(resolve("plate_list", json::array()));
+        CHECK_THROWS(resolve("tool_call", json::object()));
+        CHECK_THROWS(resolve("tool_call", {{"tool", 1}}));
+        CHECK_THROWS(resolve("tool_call", {{"tool", ""}}));
+        CHECK_THROWS(resolve("tool_call", {{"tool", "unknown_action"}}));
+        CHECK_THROWS(resolve("tool_call", {{"tool", "plate_list"}, {"args", nullptr}}));
+        CHECK_THROWS(resolve("tool_call", {{"tool", "plate_list"}, {"args", "false"}}));
+        CHECK_THROWS(resolve("tool_call", {{"tool", "plate_list"}, {"extra", true}}));
+        CHECK_THROWS(resolve("tool_call", {{"tool", "tool_call"}, {"args", {{"tool", "plate_list"}}}}));
+
+        // The resolver validates the envelope. The dispatcher's next step
+        // checks the unwrapped arguments against the resolved tool's schema.
+        const auto validate = [&](std::string key, json input) {
+            const auto& entry = M::resolve_call(tools, key, input);
+            M::validate(input, entry.at("inputSchema"), key);
+        };
+        CHECK_NOTHROW(validate("tool_call", {{"tool", "plate_select"}, {"args", {{"plate", 0}}}}));
+        CHECK_THROWS(validate("tool_call", {{"tool", "plate_select"}}));
+        CHECK_THROWS(validate("tool_call", {{"tool", "plate_select"}, {"args", {{"plate", -1}}}}));
+        CHECK_THROWS(validate("tool_call", {{"tool", "project_save"}, {"args", {{"path", "unexpected.3mf"}}}}));
+        CHECK_THROWS(validate("project_save", {{"path", "unexpected.3mf"}}));
+    }
+}
+
+TEST_CASE("MCP automation validates scopes, arguments and page bounds", "[AIPrintAssistant][MCP][fast]")
+{
+    namespace M = AI::McpCommands;
+    json tools = json::array();
+    const auto model_start = M::append(tools);
+    REQUIRE(tools.size() == 79);
+    REQUIRE(model_start + 27 == tools.size());
+    json schemas = json::object();
+    for (size_t i = 0; i < tools.size(); ++i) {
+        const auto key = tools.at(i).at("name").get<std::string>();
+        INFO(key);
+        CHECK(AI::is_workspace_tool(key));
+        CHECK(AI::is_model_alias(key) == (i >= model_start));
+        schemas[key] = tools.at(i).at("inputSchema");
+    }
+    // Similar prefixes do not make a selection or a session control a model alias.
+    CHECK_FALSE(AI::is_model_alias("object_select"));
+    CHECK(AI::is_model_alias("object_transform"));
+    for (const auto* key : {"get_model_context", "get_assistant_status", "discard_design_draft", "object_unknown"}) {
+        INFO(key);
+        CHECK_FALSE(AI::is_workspace_tool(key));
+        CHECK_FALSE(AI::is_model_alias(key));
+    }
+    for (const auto* key : {"app_state", "tool_call", "tool_describe", "plate_list", "plate_slice", "object_list",
+                            "object_transform", "part_add", "filament_list", "settings_get", "settings_set"})
+        REQUIRE(schemas.contains(key));
+    for (const auto* key : {"dialog_answer","print_stop","webview_run_javascript","script_run","print_start"})
+        CHECK_FALSE(schemas.contains(key));
+    auto check = [&](const char* name, const json& args) { M::validate(args, schemas.at(name), name); };
+    CHECK_NOTHROW(check("object_select", {{"object",0}}));
+    for (const auto& arg : json::array({-1, 0.1, true, "0", 4294967296ULL, nullptr}))
+        CHECK_THROWS(check("object_select", {{"object",arg}}));
+    CHECK_THROWS(check("plate_select", json::object()));
+    CHECK_THROWS(check("plate_list", {{"query","x"}}));
+    CHECK_THROWS(check("settings_get", {{"keys",json::array()}}));
+    CHECK_THROWS(check("project_save", {{"path","C:/temp/unsolicited.3mf"}}));
+    CHECK_THROWS(check("tool_call", {{"tool","plate_list"},{"args",false}}));
+    CHECK_THROWS(check("view_set", {{"tab","unknown"}}));
+    const auto items = json::array({1,2,3});
+    CHECK(M::page(items, {{"offset",1},{"limit",1}}).at("items") == json::array({2}));
+    CHECK(M::page(items, {{"offset",7}}).at("items").empty());
+    CHECK(M::matches("Plate_SLICE",{{"query","plate_slice"}}));
+    const json args = {{"context_id","123456789abc"},{"object_id","42"},{"values",{{"wall_loops",3}}},
+                       {"why","Add perimeter strength."},{"reference","Please use three walls."},{"impact","medium"}};
+    check("settings_set", args);
+    const auto result = AI::parse_proposal(M::settings_proposal(args).dump());
+    CHECK(result.context_id == "123456789abc");
+    CHECK(result.object_id == "42");
+    CHECK(result.changes.has("wall_loops"));
+    CHECK_THROWS(M::settings_proposal({{"values",json::object()}}));
+}
+
+TEST_CASE("MCP snapshots, settings references and alternate programs follow native rules", "[AIPrintAssistant][MCP][fast]")
+{
+    Fixture fixture;
+    const auto context = fixture.context();
+    const AI::ChatToolCall read{"1", "get_print_context", json::object()};
+    const auto snapshot = AI::run_read_tool(context, read, nullptr);
+    CHECK(snapshot.contains("current_settings"));
+    CHECK_FALSE(snapshot.contains("changed_settings"));
+    CHECK(AI::run_read_tool(context, read, nullptr) == snapshot);
+
+    auto proposal = proposal_json(context, {{{"key", "min_feature_size"}, {"value", 15}}});
+    CHECK_NOTHROW(AI::parse_proposal(proposal.dump()));
+    proposal["changes"][0]["reference"] = "";
+    CHECK_THROWS(AI::parse_proposal(proposal.dump()));
+    proposal["changes"] = json::array();
+    CHECK_THROWS(AI::parse_proposal(proposal.dump()));
+
+    json args = {{"name", "Block"}, {"object_id", ""}, {"code", "cube(10);"}, {"alternative_code", "cube([10,10,10]);"}};
+    CHECK_THROWS(AI::parse_generate_model(args));
+    args["design"] = {{"parts", json::array({{{"part", ""}}})}};
+    CHECK_NOTHROW(AI::parse_generate_model(args));
+    args["object_id"] = "33";
+    CHECK_THROWS(AI::parse_generate_model(args));
+    args["object_id"] = "";
+    args["alternative_code"] = args.at("code");
+    CHECK_THROWS(AI::parse_generate_model(args));
+}
+
+TEST_CASE("Plate views retain dark geometry and reject blank render buffers", "[MCP]")
+{
+    // OpenGL rows are bottom-up. The opaque black part must remain distinct from the clear color.
+    std::vector<unsigned char> rgba = {
+        0, 0, 0, 255, 0, 0, 0, 0,
+        20, 40, 60, 255, 50, 25, 0, 128
+    };
+    std::vector<unsigned char> rgb(12);
+    REQUIRE(AI::plate_view_rgb(rgba, 2, rgb.data()));
+    const std::vector<unsigned char> expected = {
+        20, 40, 60, 166, 141, 116,
+        0, 0, 0, 232, 232, 232
+    };
+    CHECK(rgb == expected);
+
+    // Empty transparent frame, opaque black frame, and the initial white ThumbnailData buffer.
+    std::fill(rgba.begin(), rgba.end(), 0);
+    CHECK_FALSE(AI::plate_view_rgb(rgba, 2, rgb.data()));
+    for (size_t i = 3; i < rgba.size(); i += 4)
+        rgba[i] = 255;
+    CHECK_FALSE(AI::plate_view_rgb(rgba, 2, rgb.data()));
+    std::fill(rgba.begin(), rgba.end(), 255);
+    CHECK_FALSE(AI::plate_view_rgb(rgba, 2, rgb.data()));
+
+    rgba[3] = 0;
+    CHECK(AI::plate_view_rgb(rgba, 2, rgb.data()));
+    CHECK_FALSE(AI::plate_view_rgb(rgba, 2, nullptr));
+    rgba.pop_back();
+    CHECK_FALSE(AI::plate_view_rgb(rgba, 2, rgb.data()));
+}
+
+TEST_CASE("MCP registration recommends client prompts for sensitive tools", "[MCP]")
+{
+    namespace P = AI::McpClientPolicy;
+    const auto& tools = AI::shared_tool_registry();
+    const auto toml = P::codex_toml(tools, "printer-a");
+    const auto settings = json::parse(P::claude_settings(tools, "printer-a"));
+    const auto& ask = settings.at("permissions").at("ask");
+    REQUIRE(ask.is_array());
+    CHECK(settings.at("permissions").size() == 1);
+    CHECK(toml.find("default_tools_approval_mode = \"writes\"\n") == 0);
+    size_t count = 0;
+    for (const auto& tool : tools) {
+        const auto name = tool.at("name").get<std::string>();
+        INFO(name);
+        const auto& level = tool.at("_meta").at("com.snapmaker/riskLevel");
+        const bool prompt = level == "high" || level == "critical";
+        if (prompt)
+            ++count;
+        CHECK((toml.find("\ntools." + name + ".approval_mode = \"prompt\"\n") != std::string::npos) == prompt);
+        CHECK((std::count(ask.begin(), ask.end(), "mcp__printer-a__" + name) == 1) == prompt);
+    }
+    CHECK(ask.size() == count);
+    CHECK(std::count(toml.begin(), toml.end(), '\n') == count + 1);
+    for (const char* name : {"plate_delete", "tool_call", "get_model_source", "window_screenshot", "preview_resolve"})
+        CHECK(toml.find(std::string("tools.") + name + ".approval_mode") != std::string::npos);
+
+    json unknown = json::array({{{"name", "unrated"}}, {{"name", "future"}, {"_meta", {{"com.snapmaker/riskLevel", "other"}}}}});
+    const std::vector<std::string> expected{"future", "unrated"};
+    CHECK(P::prompt_tools(unknown, "local") == expected);
+    CHECK_THROWS_AS(P::claude_settings(tools, "*"), std::invalid_argument);
+    unknown[0]["name"] = "invalid.tool";
+    CHECK_THROWS_AS(P::codex_toml(unknown, "local"), std::invalid_argument);
+}
+
+TEST_CASE("Export recommended MCP permissions", "[.]")
+{
+    const char* enabled = std::getenv("SNAPMAKER_ORCA_EXPORT_MCP");
+    if (!enabled || std::string(enabled) != "1")
+        SKIP("Set SNAPMAKER_ORCA_EXPORT_MCP=1 to export into the current working directory.");
+    const auto& tools = AI::shared_tool_registry();
+    for (const std::string server : {"snapmaker-orca", "orcaqa"}) {
+        std::ofstream codex(server + ".toml", std::ios::binary | std::ios::trunc);
+        std::ofstream claude(server + ".json", std::ios::binary | std::ios::trunc);
+        codex << AI::McpClientPolicy::codex_toml(tools, server) << std::flush;
+        REQUIRE(codex.good());
+        claude << AI::McpClientPolicy::claude_settings(tools, server) << std::flush;
+        REQUIRE(claude.good());
+    }
+}
+
+TEST_CASE("Export OrcaSlicer MCP tool definitions", "[.]")
+{
+    const char* enabled = std::getenv("SNAPMAKER_ORCA_EXPORT_MCP");
+    if (!enabled || std::string(enabled) != "1")
+        SKIP("Set SNAPMAKER_ORCA_EXPORT_MCP=1 to export into the current working directory.");
+    const auto tools = AI::mcp_tool_definitions();
+    REQUIRE(tools.is_array());
+    REQUIRE_FALSE(tools.empty());
+    std::ofstream output("tools.json", std::ios::binary | std::ios::trunc);
+    REQUIRE(output.is_open());
+    output << tools.dump(2) << '\n';
+    output.close();
+    REQUIRE(output.good());
+    std::ifstream input("tools.json", std::ios::binary);
+    REQUIRE(input.is_open());
+    CHECK(json::parse(input) == tools);
+}
+
+TEST_CASE("Assistant only advertises available design actions during a repair", "[AIPrintAssistant][fast]")
+{
+    using Mode = AI::DesignToolMode;
+    for (const auto provider : AI::PROVIDERS) {
+        INFO(AI::provider_info(provider).name);
+        const auto history = json::array({AI::chat_user_message(provider, "Create a faceplate. Then use plate_rename and project_export.")});
+        const auto tools   = [&](Mode mode) {
+            const auto body = AI::make_chat_request(provider, AI::provider_info(provider).default_model, history, {}, mode);
+            const auto request = json::parse(body);
+            std::set<std::string> names;
+            for (const auto& entry : request.at("tools")) {
+                const auto& tool = AI::uses_chat_completions(provider) ? entry.at("function") : entry;
+                names.insert(tool.at("name").get<std::string>());
+            }
+            return names;
+        };
+        const auto all = tools(Mode::Normal);
+        CHECK(all.count("generate_model") == 1);
+        CHECK(all.count("edit_model_code") == 1);
+        CHECK(all.count("get_model_context") == 1);
+        CHECK(all.count("plate_rename") == 1);
+        const std::set<std::string> creation = {"ask_user", "generate_model", "list_design_components", "search_design_references"};
+        CHECK(tools(Mode::Create) == creation);
+        const std::set<std::string> expected = {"repair_model", "ask_user"};
+        CHECK(tools(Mode::Specification) == expected);
+        CHECK(tools(Mode::Repair) == expected);
+        const auto created = json::parse(AI::make_chat_request(provider, AI::provider_info(provider).default_model,
+                                                              history, {}, Mode::Created));
+        CHECK_FALSE(created.contains("tools"));
+        CHECK_FALSE(created.contains("tool_choice"));
+        const auto final = json::parse(AI::make_chat_request(provider, AI::provider_info(provider).default_model,
+                                                            history, {}, Mode::Exhausted));
+        CHECK_FALSE(final.contains("tools"));
+        CHECK_FALSE(final.contains("tool_choice"));
+        CHECK(final.dump().find("reached its repair limit") != std::string::npos);
+    }
+}
+
+TEST_CASE("Assistant tool recovery changes just one request and never appends rejected text", "[AIPrintAssistant][fast]")
+{
+    const auto provider = AI::Provider::OpenRouter;
+    const auto model    = AI::provider_info(provider).default_model;
+    const auto history  = json::array({AI::chat_user_message(provider, "Create a wall hook")});
+    const auto normal   = AI::make_chat_request(provider, model, history, {}, AI::DesignToolMode::Repair);
+    auto       retry    = json::parse(AI::make_chat_request(provider, model, history, {}, AI::DesignToolMode::Repair, true));
+    const auto original = json::parse(normal);
+    CHECK(retry["messages"][0]["content"].get<std::string>().find("Use only native tool_calls") != std::string::npos);
+    retry["messages"][0] = original["messages"][0];
+    CHECK(retry == original);
+    CHECK(AI::make_chat_request(provider, model, history, {}, AI::DesignToolMode::Repair) == normal);
+}
+
+TEST_CASE("The decoder rejects reasoning-only cutoffs separately from malformed tools", "[AIPrintAssistant][fast]")
+{
+    AI::ChatStream stream(AI::Provider::OpenRouter);
+    const auto usage = [](int reasoning) {
+        return sse({{"choices", json::array()}, {"usage", {{"completion_tokens", 16384},
+                      {"completion_tokens_details", {{"reasoning_tokens", reasoning}}}}}});
+    };
+    SECTION("All tokens spent before any text or tool") {
+        stream.feed(router_delta(json::object(), "length") + usage(16384));
+        CHECK_FALSE(stream.reasoning_limit_only());
+        stream.feed("data: [DONE]\n\n");
+        CHECK(stream.reasoning_limit_only());
+        CHECK_THROWS(stream.tool_calls());
+        try {
+            stream.finish();
+            FAIL("Reasoning-only response was accepted");
+        } catch (const AI::MalformedToolMarkup&) {
+            FAIL("Reasoning-only response triggered a tool retry");
+        } catch (const std::runtime_error& error) {
+            CHECK(std::string(error.what()).find("response budget") != std::string::npos);
+        }
+    }
+    SECTION("Some generated text") {
+        stream.feed(router_delta({{"content", "Draft"}}, "length") + usage(16384) + "data: [DONE]\n\n");
+        CHECK_FALSE(stream.reasoning_limit_only());
+    }
+    SECTION("Usage does not confirm pure reasoning") {
+        stream.feed(router_delta(json::object(), "length") + usage(16000) + "data: [DONE]\n\n");
+        CHECK_FALSE(stream.reasoning_limit_only());
+    }
+    SECTION("Truncated native tool") {
+        const auto partial = json::array({{{"index", 0}, {"id", "id"}, {"type", "function"},
+                                           {"function", {{"name", "generate_model"}, {"arguments", "{"}}}}});
+        stream.feed(router_delta({{"tool_calls", partial}}, "length") + usage(16384) + "data: [DONE]\n\n");
+        CHECK_FALSE(stream.reasoning_limit_only());
+        CHECK_THROWS(stream.tool_calls());
+    }
+}
+
+TEST_CASE("OpenRouter retries a verified empty reasoning cutoff only once", "[AIPrintAssistant][fast][AIChatRecovery]")
+{
+    using P = AI::Provider;
+    const auto model = AI::provider_info(P::OpenRouter).default_model;
+    const auto terminal = [](const json& count, const json& reasoning) {
+        // OpenRouter can repeat the finish reason on the accounting frame.
+        const json choice = {{"index", 0}, {"delta", {{"content", ""}}}, {"finish_reason", "length"}};
+        const json usage  = {{"completion_tokens", count}, {"completion_tokens_details", {{"reasoning_tokens", reasoning}}}};
+        return router_delta(json::object(), "length") + sse({{"choices", json::array({choice})}, {"usage", usage}});
+    };
+    const std::string done = "data: [DONE]\n\n";
+    AI::ChatRecovery  recovery;
+    AI::ChatStream    stream(P::OpenRouter);
+    SECTION("A cutoff requires the terminal event and cannot trigger another correction")
+    {
+        stream.feed(terminal(16384, 16384));
+        CHECK_FALSE(recovery.try_reasoning_limit(stream, model, "low"));
+        stream.feed(done);
+        CHECK_THROWS(stream.assistant_message());
+        REQUIRE(recovery.try_reasoning_limit(stream, model, "low"));
+        CHECK(recovery.extended_reasoning());
+        CHECK_FALSE(recovery.try_reasoning_limit(stream, model, "low"));
+        CHECK_FALSE(recovery.try_tool_markup());
+        recovery.accepted({{"r", "get_print_context", json::object()}});
+        CHECK_FALSE(recovery.extended_reasoning());
+        CHECK_FALSE(recovery.try_reasoning_limit(stream, model, "low"));
+        CHECK_FALSE(recovery.try_tool_markup());
+    }
+    SECTION("The configured cap must match an integer count at a supported endpoint")
+    {
+        stream.feed(terminal(32768, 32768) + done);
+        CHECK_FALSE(recovery.try_reasoning_limit(stream, model, "low"));
+        CHECK_FALSE(recovery.try_reasoning_limit(stream, model, ""));
+        CHECK_FALSE(recovery.try_reasoning_limit(stream, model, "none"));
+        CHECK_FALSE(recovery.try_reasoning_limit(stream, "deepseek/deepseek-r1", "high"));
+        CHECK_FALSE(recovery.try_reasoning_limit(stream, "other/flash", "high"));
+        AI::ChatStream direct(P::DeepSeek);
+        direct.feed(terminal(32768, 32768) + done);
+        CHECK_FALSE(recovery.try_reasoning_limit(direct, model, "high"));
+        CHECK(recovery.try_reasoning_limit(stream, model, "high"));
+    }
+    SECTION("Missing, inconsistent, smaller or non-integral usage is insufficient")
+    {
+        for (const auto& wire : {router_delta(json::object(), "length"), terminal(16384, 16200), terminal(280, 280),
+                                 terminal(16384, nullptr), terminal(16384, 16384.0), terminal(0, 0)}) {
+            AI::ChatStream uncertain(P::OpenRouter);
+            uncertain.feed(wire + done);
+            CHECK_FALSE(recovery.try_reasoning_limit(uncertain, model, "low"));
+        }
+    }
+    SECTION("A tool markup correction already consumed the allowance")
+    {
+        stream.feed(terminal(16384, 16384) + done);
+        REQUIRE(recovery.try_tool_markup());
+        CHECK(recovery.correct_tool_markup());
+        CHECK_FALSE(recovery.try_reasoning_limit(stream, model, "low"));
+        recovery.accepted({});
+        CHECK_FALSE(recovery.correct_tool_markup());
+        CHECK_FALSE(recovery.try_reasoning_limit(stream, model, "low"));
+    }
+    SECTION("Discovery and read-only workspace aliases retain one retry")
+    {
+        stream.feed(terminal(16384, 16384) + done);
+        recovery.accepted({{"1", "tool_list", json::object()}, {"2", "tool_describe", {{"tool", "plate_list"}}}});
+        recovery.accepted({{"3", "plate_list", json::object()}, {"4", "object_list", json::object()},
+                           {"5", "get_assistant_status", json::object()}});
+        CHECK(recovery.try_reasoning_limit(stream, model, "low"));
+        CHECK_FALSE(recovery.try_reasoning_limit(stream, model, "low"));
+    }
+    SECTION("A previous action blocks recovery even after a later lookup")
+    {
+        stream.feed(terminal(16384, 16384) + done);
+        for (const char* action : {"generate_model", "repair_model", "propose_settings", "slice_plate", "object_rename",
+                                   "discard_design_draft", "tool_call", "unknown_action"}) {
+            INFO(action);
+            AI::ChatRecovery turn;
+            turn.accepted({{"a", action, json::object()}});
+            turn.accepted({{"b", "get_model_context", json::object()}});
+            CHECK_FALSE(turn.try_reasoning_limit(stream, model, "low"));
+        }
+    }
+    SECTION("Only an identified private rejection permits retrying the next unanswered repair")
+    {
+        stream.feed(terminal(32768, 32768) + done);
+        const AI::ChatToolCall generate{"g", "generate_model", {{"object_id", ""}}};
+        const AI::ChatToolCall write{"s", "propose_settings", json::object()};
+        const json rejection = {{"status", "needs_repair"}, {"imported", false}};
+        recovery.accepted({{"d", "tool_describe", {{"tool", "generate_model"}}}});
+        recovery.accepted({generate});
+        recovery.rejected_private_draft("g", rejection);
+        REQUIRE(recovery.try_reasoning_limit(stream, model, "high"));
+        CHECK_FALSE(recovery.try_reasoning_limit(stream, model, "high"));
+        for (const auto& issue : {json{{"imported", true}, {"status", "needs_repair"}},
+                                  json{{"status", "needs_repair"}}, json{{"imported",false},{"status","failed"}}}) {
+            AI::ChatRecovery turn;
+            turn.accepted({generate});
+            turn.rejected_private_draft("g", issue);
+            CHECK_FALSE(turn.try_reasoning_limit(stream, model, "high"));
+        }
+        for (int scenario = 0; scenario < 4; ++scenario) {
+            AI::ChatRecovery turn;
+            if (scenario == 0)
+                turn.accepted({write});
+            if (scenario == 1)
+                turn.accepted({generate, write});
+            else if (scenario == 2)
+                turn.accepted({{"g", "generate_model", {{"object_id","101"}}}});
+            else
+                turn.accepted({generate});
+            turn.rejected_private_draft(scenario == 3 ? "wrong" : "g", rejection);
+            CHECK_FALSE(turn.try_reasoning_limit(stream, model, "high"));
+        }
+    }
+    SECTION("No retry of streamed content or native tool bytes, even at the exact cap")
+    {
+        const json call = {{"index", 0}, {"id", "id"}, {"function", {{"name", "generate_model"}, {"arguments", "{"}}}};
+        for (const auto& delta : std::vector<json>{{{"content", "Draft"}}, {{"content", "<｜DSML｜ calls>"}},
+                                                    {{"tool_calls", json::array({call})}}}) {
+            AI::ChatStream partial(P::OpenRouter);
+            partial.feed(router_delta(delta) + terminal(16384, 16384) + done);
+            CHECK_FALSE(recovery.try_reasoning_limit(partial, model, "low"));
+            CHECK_THROWS(partial.tool_calls());
+        }
+    }
+}
+
+TEST_CASE("OpenRouter reasoning recovery keeps completed lookups and caps only the replacement", "[AIPrintAssistant][fast][AIChatRecovery]")
+{
+    const auto provider = AI::Provider::OpenRouter;
+    const auto model    = AI::provider_info(provider).default_model;
+    const auto done     = "data: [DONE]\n\n";
+    const json lookup   = {{"index", 0}, {"id", "r"}, {"function", {{"name", "list_design_components"}, {"arguments", "{}"}}}};
+    const json usage    = {{"completion_tokens", 16384}, {"completion_tokens_details", {{"reasoning_tokens", 16384}}}};
+    AI::ChatStream first(provider);
+    first.feed(router_delta({{"tool_calls", json::array({lookup})}}, "tool_calls") +
+               sse({{"choices", json::array()}, {"usage", usage}}) + done);
+    AI::ChatRecovery recovery;
+    CHECK_FALSE(recovery.try_reasoning_limit(first, model, "low"));
+    const auto calls = first.tool_calls();
+    REQUIRE(calls.size() == 1);
+    recovery.accepted(calls);
+    const auto history = json::array({AI::chat_user_message(provider, "Create a cable clip"),
+                                      first.assistant_message(), AI::chat_tool_result(provider, calls[0], {{"ok", true}})});
+    AI::ChatStream cutoff(provider);
+    cutoff.feed(router_delta(json::object(), "length") + sse({{"choices", json::array()}, {"usage", usage}}) + done);
+    REQUIRE(recovery.try_reasoning_limit(cutoff, model, "low"));
+    CHECK_THROWS(cutoff.assistant_message());
+    const auto normal = json::parse(AI::make_chat_request(provider, model, history, "low"));
+    auto retry = json::parse(AI::make_chat_request(provider, model, history, "low", AI::DesignToolMode::Normal, false,
+                                                   recovery.extended_reasoning()));
+    CHECK(retry.at("reasoning") == normal.at("reasoning"));
+    CHECK(retry.at("max_tokens") == 32768);
+    const auto high = json::parse(AI::make_chat_request(provider, model, history, "high", AI::DesignToolMode::Normal, false, true));
+    CHECK(high.at("reasoning").at("effort") == "high");
+    CHECK(high.at("max_tokens") == 64000);
+    CHECK_THROWS(AI::make_chat_request(provider, model, history, "", AI::DesignToolMode::Normal, false, true));
+    CHECK_THROWS(AI::make_chat_request(provider, model, history, "none"));
+    CHECK_THROWS(AI::make_chat_request(provider, model, history, "high", AI::DesignToolMode::Normal, true, true));
+    CHECK(retry.at("stream_options").at("include_usage") == true);
+    retry["reasoning"]  = normal.at("reasoning");
+    retry["max_tokens"] = normal.at("max_tokens");
+    CHECK(retry == normal);
+    CHECK_THROWS(AI::make_chat_request(provider, "deepseek/deepseek-r1", history, "none"));
+    CHECK_THROWS(AI::make_chat_request(AI::Provider::Gateway, "deepseek-flash", history, "none"));
+}
+
+TEST_CASE("Assistant suppresses streamed DSML calls and rejects the turn without losing usage", "[AIPrintAssistant][fast]")
+{
+    std::string preamble;
+    SECTION("Direct faceplate response") {}
+    SECTION("Wall hook after a reference lookup") { preamble = "I will adapt the wall hook."; }
+    for (const auto provider : {AI::Provider::OpenRouter, AI::Provider::DeepSeek, AI::Provider::Gateway}) {
+        INFO(AI::provider_info(provider).name);
+        AI::ChatStream stream(provider);
+        stream.feed(router_delta({{"content", preamble + "\n\n"}}));
+        // Both SSE frames and individual content deltas can split the opener.
+        for (const char* chunk : {"<", "｜", "D", "SML", "｜", " c", "alls", ">",
+                                  "\n<｜DSML｜ invoke name=\"generate_model\">",
+                                  "\n<｜DSML｜ parameter name=\"code\" string=\"true\">cube(9);",
+                                  "</｜DSML｜ parameter>\n</｜DSML｜ invoke>\n</｜DSML｜ calls>"}) {
+            for (char ch : router_delta({{"content", chunk}}))
+                stream.feed(std::string(1, ch));
+            CHECK(stream.text().find('<') == std::string::npos);
+            CHECK(stream.text().find("cube") == std::string::npos);
+            CHECK(stream.active_tools().empty());
+        }
+        stream.feed(router_delta(json::object(), "stop") + sse({{"choices", json::array()}, {"usage", {{"cost", 0.001}}}}) +
+                    "data: [DONE]\n\n");
+        CHECK(stream.text() == preamble);
+        CHECK_THROWS_AS(stream.finish(), AI::MalformedToolMarkup);
+        CHECK_THROWS_AS(stream.tool_calls(), AI::MalformedToolMarkup);
+        CHECK_THROWS_AS(stream.assistant_message(), AI::MalformedToolMarkup);
+        CHECK(stream.usage().at("cost") == 0.001);
+    }
+}
+
+TEST_CASE("Assistant distinguishes native calls, ordinary text and unfinished streams from leaked markup", "[AIPrintAssistant][fast]")
+{
+    AI::ChatStream stream(AI::Provider::OpenRouter);
+    SECTION("Preserve comparisons, quoted examples, fenced markup and a trailing partial match")
+    {
+        const std::string example = "Keep x < 3.\n<0.4 mm\nUse the literal <｜DSML｜ calls> tag in a test.\n"
+                                    "~~~xml\n<｜DSML｜ calls>\n~~~\n<|DSML| label>\n<";
+        stream.feed(router_delta({{"content", example}}, "stop") + "data: [DONE]\n\n");
+        CHECK_NOTHROW(stream.finish());
+        CHECK(stream.text() == example);
+        CHECK(stream.assistant_message().at("content") == example);
+    }
+    SECTION("Only native calls are executable, even when text contains another invocation")
+    {
+        const json native = {{"index", 0}, {"id", "read"}, {"function", {{"name", "get_print_context"}, {"arguments", "{}"}}}};
+        stream.feed(router_delta({{"content", "Checking.\r\n  <|DSML| calls>\n<|DSML| invoke name=\"generate_model\">"}}));
+        stream.feed(router_delta({{"tool_calls", json::array({native})}}, "tool_calls") + "data: [DONE]\n\n");
+        const auto calls = stream.tool_calls();
+        REQUIRE(calls.size() == 1);
+        CHECK(calls.front().name == "get_print_context");
+        CHECK(stream.assistant_message()["content"] == "Checking.");
+        CHECK(stream.assistant_message().dump().find("generate_model") == std::string::npos);
+    }
+    SECTION("Interrupted or truncated text is still an incomplete stream")
+    {
+        stream.feed(router_delta({{"content", "<｜DSML｜ calls>"}}, "length") + "data: [DONE]\n\n");
+        CHECK_THROWS_WITH(stream.finish(), "The response was interrupted or incomplete. No partial tool calls were executed.");
     }
 }
 
@@ -1263,6 +3187,60 @@ TEST_CASE("Assistant OpenRouter assembles tool calls before exposing executable 
     CHECK(result["role"] == "tool");
     CHECK(result["tool_call_id"] == "call_1");
 }
+TEST_CASE("Assistant keeps one identity per streamed tool call", "[AIPrintAssistant][fast]")
+{
+    AI::ChatStream stream(AI::Provider::OpenRouter);
+    auto fragment = [](const json& index, const char* id, const char* name, const char* arguments) {
+        const json call = {{"index", index}, {"id", id}, {"function", {{"name", name}, {"arguments", arguments}}}};
+        return router_delta({{"tool_calls", json::array({call})}});
+    };
+    stream.feed(fragment(0, "a", "search_", "{\"query\":\""));
+    SECTION("Another call cannot overwrite the first ID")
+    {
+        CHECK_THROWS(stream.feed(fragment(0, "b", "settings", "wall\"}")));
+    }
+    SECTION("Indices cannot be truncated into an existing slot")
+    {
+        CHECK_THROWS(stream.feed(fragment(0.5, "a", "settings", "wall\"}")));
+    }
+    SECTION("Indices cannot wrap into an existing slot")
+    {
+        CHECK_THROWS(stream.feed(fragment(4294967296ULL, "a", "settings", "wall\"}")));
+    }
+    SECTION("Repeated IDs and empty continuation placeholders preserve the original identity")
+    {
+        stream.feed(fragment(0, "a", "settings", "wa"));
+        stream.feed(fragment(0, "", "", "ll\"}"));
+        stream.feed(router_delta(json::object(), "tool_calls") + "data: [DONE]\n\n");
+        const auto calls = stream.tool_calls();
+        REQUIRE(calls.size() == 1);
+        CHECK(calls[0].id == "a");
+        CHECK(calls[0].name == "search_settings");
+        CHECK(calls[0].arguments.at("query") == "wall");
+        const auto message = stream.assistant_message();
+        CHECK(message.at("tool_calls").at(0).at("id") == "a");
+    }
+}
+
+TEST_CASE("Assistant rejects contradictory Anthropic content before replay", "[AIPrintAssistant][fast]")
+{
+    AI::ChatStream stream(AI::Provider::Anthropic);
+    stream.feed(anthropic_start());
+    SECTION("Text cannot masquerade as an empty argument tool")
+    {
+        const json tool = {{"type", "tool_use"}, {"id", "a"}, {"name", "slice_plate"}, {"input", json::object()}};
+        stream.feed(sse({{"type", "content_block_start"}, {"index", 0}, {"content_block", tool}}));
+        const json delta = {{"type", "text_delta"}, {"text", "hello"}};
+        CHECK_THROWS(stream.feed(sse({{"type", "content_block_delta"}, {"index", 0}, {"delta", delta}})));
+        CHECK(stream.text().empty());
+    }
+    SECTION("A second stop reason cannot turn truncation into a complete response")
+    {
+        stream.feed(sse({{"type", "message_delta"}, {"delta", {{"stop_reason", "max_tokens"}}}}));
+        CHECK_THROWS(stream.feed(sse({{"type", "message_delta"}, {"delta", {{"stop_reason", "end_turn"}}}})));
+    }
+}
+
 TEST_CASE("Assistant Anthropic streams tool arguments and preserves content blocks", "[AIPrintAssistant][fast]")
 {
     AI::ChatStream stream(AI::Provider::Anthropic);
@@ -1304,6 +3282,25 @@ TEST_CASE("Assistant chat-completions tool calls without arguments get an empty 
     CHECK(stream.assistant_message()["tool_calls"][0]["function"]["arguments"] == "{}");
 }
 
+TEST_CASE("Assistant takes up to sixteen tool calls in one answer", "[AIPrintAssistant][fast]")
+{
+    // The prompt asks for independent calls together, so an answer may hold many.
+    const auto calls_in = [](int count) {
+        AI::ChatStream stream(AI::Provider::OpenRouter);
+        json           calls = json::array();
+        for (int i = 0; i < count; ++i)
+            calls.push_back({{"index", i},
+                             {"id", "call_" + std::to_string(i)},
+                             {"function", {{"name", "search_settings"}, {"arguments", "{\"query\":\"wall\"}"}}}});
+        stream.feed(router_delta({{"tool_calls", calls}}));
+        stream.feed(router_delta(json::object(), "tool_calls") + "data: [DONE]\n\n");
+        return stream.tool_calls().size();
+    };
+    CHECK(calls_in(1) == 1);
+    CHECK(calls_in(16) == 16);
+    CHECK_THROWS_WITH(calls_in(17), "The model asked for more than 16 tool calls in one answer, so none were run.");
+}
+
 TEST_CASE("Assistant Anthropic requests replay no empty text and mark the cacheable prefix", "[AIPrintAssistant][fast]")
 {
     AI::ChatStream stream(AI::Provider::Anthropic);
@@ -1323,8 +3320,8 @@ TEST_CASE("Assistant Anthropic requests replay no empty text and mark the cachea
     const auto history = json::array({AI::chat_user_message(AI::Provider::Anthropic, "Help"), message,
                                       AI::chat_tool_result(AI::Provider::Anthropic, stream.tool_calls()[0], {{"ok", true}})});
     const auto request = json::parse(AI::make_chat_request(AI::Provider::Anthropic, "claude-sonnet-5-5", history));
-    // Tools and the system prompt never change: one marker caches both. The
-    // request-level marker caches the conversation up to its last block.
+    // One marker caches the system prompt and this turn's tool definitions.
+    // The request-level marker caches the conversation up to its last block.
     REQUIRE(request["system"].size() == 1);
     CHECK(request["system"][0]["cache_control"] == json({{"type", "ephemeral"}}));
     CHECK(request["cache_control"] == json({{"type", "ephemeral"}}));
@@ -1364,7 +3361,7 @@ TEST_CASE("Assistant BigModel routes use GLM requests without OpenRouter paramet
             CHECK_FALSE(request.contains("system"));
             CHECK_FALSE(request.contains("output_config"));
             CHECK_FALSE(request.contains("response_format"));
-            REQUIRE(request["tools"].size() == 16);
+            REQUIRE(request["tools"].size() == 23);
             for (const auto& tool : request["tools"]) {
                 CHECK(tool["type"] == "function");
                 CHECK(tool["function"]["parameters"].is_object());
@@ -1418,7 +3415,7 @@ TEST_CASE("Assistant company gateway speaks each model's own dialect over one en
     CHECK(request["stream"] == true);
     CHECK(request["tool_choice"] == "auto");
     CHECK(request["max_tokens"] == 64000);
-    CHECK(request["tools"].size() == 16);
+    CHECK(request["tools"].size() == 23);
     for (const char* absent : {"provider", "system", "cache_control", "response_format"}) {
         INFO(absent);
         CHECK_FALSE(request.contains(absent));
@@ -1561,30 +3558,154 @@ TEST_CASE("Assistant read tools use the actual catalog and never mutate settings
     const auto results = AI::run_read_tool(context, {"b", "search_settings", {{"query", "wall_generator"}}});
     REQUIRE_FALSE(results["settings"].empty());
     CHECK(results["settings"][0]["key"] == "wall_generator");
+    CHECK_FALSE(results.contains("more_matches"));
+    // A broad search gives its first matches with their details and names more of them; the rest are counted.
     const auto all = AI::run_read_tool(context, {"c", "search_settings", {{"query", ""}}});
-    CHECK(all["settings"].size() == context.editable_keys.size());
+    REQUIRE(context.editable_keys.size() > 72);
+    CHECK(all["settings"].size() == 12);
+    CHECK(all["settings"][0].contains("description"));
+    CHECK(all["more_matches"].size() == 60);
+    CHECK(all["more_matches"][0].size() == 3);
+    CHECK(all["more_matches"][0].contains("key"));
+    CHECK(all["more_matches"][0].contains("label"));
+    CHECK(all["more_matches"][0].contains("current_value"));
+    CHECK(all["more_matches_note"].get<std::string>().find(std::to_string(context.editable_keys.size() - 72) + " further matches are not listed") !=
+          std::string::npos);
+    // The setting of that very key comes first, before the ones that only mention it.
+    const auto loops = AI::run_read_tool(context, {"c", "search_settings", {{"query", "wall_loops"}}});
+    REQUIRE_FALSE(loops["settings"].empty());
+    CHECK(loops["settings"][0]["key"] == "wall_loops");
     // A search matches what a setting is called and does, not the catalog's own field names and metadata.
     for (const char* word : {"nullable", "current_value", "value_source", "inherited"}) {
         INFO(word);
         CHECK(AI::run_read_tool(context, {"d", "search_settings", {{"query", word}}})["settings"].empty());
     }
-    const auto minimum = AI::run_read_tool(context, {"e", "search_settings", {{"query", "minimum"}}})["settings"];
-    CHECK_FALSE(minimum.empty());
-    CHECK(minimum.size() < all["settings"].size() / 4);
+    const auto minimum = AI::run_read_tool(context, {"e", "search_settings", {{"query", "minimum"}}});
+    CHECK_FALSE(minimum["settings"].empty());
+    CHECK(minimum["settings"].size() + minimum.value("more_matches", json::array()).size() < context.editable_keys.size() / 4);
     CHECK_THROWS(AI::run_read_tool(context, {"x", "run_shell", json::object()}));
     CHECK_THROWS(AI::run_read_tool(context, {"x", "search_settings", {{"query", 1}}}));
     CHECK_THROWS(AI::run_read_tool(context, {"x", "get_print_context", {{"extra", true}}}));
     CHECK(fixture.object->config.empty());
 }
+
+TEST_CASE("Assistant settings reads shorten long texts and give them whole by key", "[AIPrintAssistant][fast]")
+{
+    Fixture fixture;
+    auto    context = fixture.context();
+    // Texts among the settings the assistant cannot change, as a printer's start G-code is.
+    const std::string gcode(3000, 'G');
+    std::string       accented = "a";
+    for (int i = 0; i < 300; ++i)
+        accented += "\xC3\xA9";
+    context.public_context["read_only_settings"]["machine_start_gcode"] = gcode;
+    context.public_context["read_only_settings"]["printer_notes"]       = accented;
+    context.public_context["read_only_settings"]["short_text"]          = std::string(400, 's');
+    const auto read      = AI::run_read_tool(context, {"a", "get_print_context", json::object()});
+    const auto shortened = read["read_only_settings"]["machine_start_gcode"].get<std::string>();
+    CHECK(shortened.size() < 400);
+    CHECK(shortened.rfind(std::string(160, 'G') + " ... [shortened: 3000 bytes in all; search_settings", 0) == 0);
+    // The cut never falls inside a character.
+    const auto cut = read["read_only_settings"]["printer_notes"].get<std::string>();
+    CHECK(cut.rfind(accented.substr(0, 159) + " ... [shortened: 601 bytes", 0) == 0);
+    CHECK(read["read_only_settings"]["short_text"] == std::string(400, 's'));
+    CHECK_NOTHROW(read.dump());
+    // The exact key gives all of it; a search that only mentions the key does not.
+    const auto found = AI::run_read_tool(context, {"b", "search_settings", {{"query", "machine_start_gcode"}}});
+    CHECK(found["read_only_setting"]["key"] == "machine_start_gcode");
+    CHECK(found["read_only_setting"]["current_value"] == gcode);
+    CHECK_FALSE(AI::run_read_tool(context, {"c", "search_settings", {{"query", "start_gcode"}}}).contains("read_only_setting"));
+    CHECK_FALSE(AI::run_read_tool(context, {"d", "search_settings", {{"query", ""}}}).contains("read_only_setting"));
+}
+
+TEST_CASE("Assistant detects changes beyond the displayed prefix of long settings", "[AIPrintAssistant][fast]")
+{
+    AI::GivenSettings given;
+    auto              config  = DynamicPrintConfig::full_print_config();
+    const auto        capture = [&](const std::string& gcode) {
+        config.set_key_value("machine_start_gcode", new ConfigOptionString(gcode));
+        config.set_key_value("filament_start_gcode", new ConfigOptionStrings{gcode});
+        return AI::capture_preset_context(config, AI::Scope::Filament, config, "test preset");
+    };
+    const AI::ChatToolCall read   = {"a", "get_print_context", json::object()};
+    const std::string      prefix = ";" + std::string(500, 'x') + "\nM104 S";
+    const auto             first  = AI::run_read_tool(capture(prefix + "210"), read, &given);
+    const auto             edited = capture(prefix + "215");
+    const auto             next   = AI::run_read_tool(edited, read, &given);
+    REQUIRE(next.contains("changed_settings"));
+    const auto& changed = next["changed_settings"];
+    REQUIRE(changed.contains("machine_start_gcode"));
+    REQUIRE(changed.contains("filament_start_gcode"));
+    CHECK(changed["machine_start_gcode"] == first["read_only_settings"]["machine_start_gcode"]);
+    CHECK(changed["filament_start_gcode"] == first["current_settings"]["filament_start_gcode"]);
+    CHECK(AI::run_read_tool(edited, read, &given)["changed_settings"].empty());
+    const auto exact = AI::run_read_tool(edited, {"b", "search_settings", {{"query", "machine_start_gcode"}}}, &given);
+    CHECK(exact["read_only_setting"]["current_value"] == prefix + "215");
+}
+
+TEST_CASE("Assistant settings reads repeat only what changed since the last one", "[AIPrintAssistant][fast]")
+{
+    Fixture    fixture;
+    const auto context = fixture.context();
+    const auto full    = AI::run_read_tool(context, {"a", "get_print_context", json::object()});
+    REQUIRE(full["current_settings"].contains("wall_loops"));
+    REQUIRE(full["read_only_settings"].size() >= 2);
+    const auto fixed   = full["read_only_settings"].begin().key();
+    const auto dropped = std::next(full["read_only_settings"].begin()).key();
+
+    AI::GivenSettings given;
+    // The first read of a target is complete.
+    CHECK(given.since_last(full) == full);
+    // The same again: nothing to tell but that nothing changed.
+    const auto again = given.since_last(full);
+    CHECK_FALSE(again.contains("current_settings"));
+    CHECK_FALSE(again.contains("read_only_settings"));
+    CHECK_FALSE(again.contains("keep_default_settings"));
+    CHECK(again["changed_settings"] == json::object());
+    CHECK_FALSE(again.contains("removed_settings"));
+    CHECK(again["context_id"] == full["context_id"]);
+    CHECK(again["unchanged_settings"].get<std::string>().find("earlier get_print_context result") != std::string::npos);
+    CHECK(again.dump().size() < full.dump().size() / 4);
+    // A value the assistant can edit, one it cannot, and a setting that is gone.
+    auto later                               = full;
+    later["context_id"]                      = "another";
+    later["current_settings"]["wall_loops"]  = 5;
+    later["read_only_settings"][fixed]       = "changed";
+    later["read_only_settings"].erase(dropped);
+    const auto changes = given.since_last(later);
+    CHECK(changes["changed_settings"] == json({{"wall_loops", 5}, {fixed, "changed"}}));
+    CHECK(changes["removed_settings"] == json::array({dropped}));
+    CHECK(changes["context_id"] == "another");
+    // Each change is told once.
+    CHECK(given.since_last(later)["changed_settings"] == json::object());
+    // Another object or another scope has not been read yet.
+    auto other         = later;
+    other["object_id"] = "999";
+    CHECK(given.since_last(other) == other);
+    auto scope          = later;
+    scope["edit_scope"] = "process";
+    CHECK(given.since_last(scope) == scope);
+    // When other settings can be edited than before, everything is told again.
+    auto fewer = later;
+    fewer["current_settings"].erase("wall_loops");
+    CHECK(given.since_last(fewer) == fewer);
+    // A result that holds no settings passes through.
+    const json message = {{"message", "Select an object."}};
+    CHECK(given.since_last(message) == message);
+    // A new conversation starts over.
+    given.clear();
+    CHECK(given.since_last(later) == later);
+}
 TEST_CASE("Assistant chat thinking activity stays separate from user-facing answers", "[AIPrintAssistant][fast]")
 {
     AI::ChatStream stream(AI::Provider::OpenRouter);
     stream.feed(router_delta({{"reasoning_details", {{{"index", 0}, {"type", "reasoning.encrypted"}, {"data", "opaque"}}}}}));
+    stream.feed(router_delta({{"reasoning_details", {{{"index", 0}, {"data", "-continuation"}}}}}));
     CHECK(stream.thinking());
     CHECK(stream.text().empty());
     stream.feed(router_delta({{"content", "A short explanation."}}, "stop") + "data: [DONE]\n\n");
     CHECK(stream.text() == "A short explanation.");
-    CHECK(stream.assistant_message()["reasoning_details"][0]["data"] == "opaque");
+    CHECK(stream.assistant_message()["reasoning_details"][0]["data"] == "opaque-continuation");
 }
 
 TEST_CASE("Assistant context changes preserve the signed conversation prefix", "[AIPrintAssistant][fast]")
@@ -1998,11 +4119,15 @@ TEST_CASE("Assistant retries busy providers but not rejected requests", "[AIPrin
     CHECK(AI::retry_delay_seconds(0, "HTTP/1.1 503\r\nretry-after: 0\r\n\r\n") == 1);
     // Only the final response's header counts; dates are not parsed.
     CHECK(AI::retry_delay_seconds(1, "HTTP/1.1 307\r\nRetry-After: 3\r\n\r\nHTTP/1.1 503\r\nRetry-After: 9\r\n\r\n") == 9);
+    CHECK(AI::retry_delay_seconds(1, "HTTP/1.1 307\r\nRetry-After: 41\r\n\r\nHTTP/2 503\r\n\r\n") == 5);
+    CHECK(AI::retry_delay_seconds(1, "HTTP/2 429\nRetry-After: 3\nRetry-After: 7\n\n") == 7);
     CHECK(AI::retry_delay_seconds(1, "HTTP/1.1 503\r\nRetry-After: Wed, 21 Oct 2026 07:28:00 GMT\r\n\r\n") == 5);
     CHECK(AI::retry_delay_seconds(0, "HTTP/1.1 503\r\nx-retry-after: 9\r\n\r\n") == 2);
 
     CHECK(AI::retryable_stream_error({{"type", "error"}, {"error", {{"type", "overloaded_error"}, {"message", "Overloaded"}}}}));
     CHECK(AI::retryable_stream_error({{"error", {{"code", 503}, {"message", "Provider returned error"}}}}));
+    CHECK(AI::retryable_stream_error({{"error", {{"code", 503}, {"type", nullptr}}}}));
+    CHECK_FALSE(AI::retryable_stream_error({{"error", {{"code", 401}, {"type", nullptr}}}}));
     CHECK(AI::retryable_stream_error({{"choices", {{{"index", 0}, {"error", {{"code", 502}}}}}}}));
     CHECK_FALSE(AI::retryable_stream_error({{"type", "error"}, {"error", {{"type", "invalid_request_error"}}}}));
     CHECK_FALSE(AI::retryable_stream_error({{"error", {{"code", 400}}}}));
@@ -2026,4 +4151,130 @@ TEST_CASE("Assistant retries busy providers but not rejected requests", "[AIPrin
         retryable = error.retryable;
     }
     CHECK_FALSE(retryable);
+}
+
+namespace {
+struct ChatFolder
+{
+    const std::filesystem::path root = std::filesystem::temp_directory_path() / AI::new_custom_provider_id();
+    const std::string           path = (root / std::filesystem::u8path(u8"Orca-\u6848")).u8string();
+
+    ChatFolder() { REQUIRE(std::filesystem::create_directory(root)); }
+    ~ChatFolder()
+    {
+        std::error_code ec;
+        std::filesystem::remove_all(root, ec);
+    }
+
+    std::filesystem::path file(const std::string& id) const { return std::filesystem::u8path(path) / (id + ".json"); }
+};
+} // namespace
+
+TEST_CASE("Chat history round-trips the visible conversation and updates it in place", "[AIPrintAssistant][fast]")
+{
+    namespace A = AI::Archive;
+    ChatFolder dir;
+    CHECK(A::list(dir.path).empty());
+    A::Chat chat;
+    chat.provider      = "Example";
+    chat.provider_slot = "custom_" + std::string(32, 'f') + "_" + std::string(64, '0');
+    chat.model         = "example/model";
+    chat.entries       = {{true, u8"\u6253\u5370 \U0001F331\nsecond line", 1}, {false, "Use a wider base."}};
+    A::save(dir.path, chat);
+    REQUIRE_FALSE(chat.id.empty());
+    CHECK(chat.updated > 0);
+    const std::string id = chat.id;
+    auto other = chat;
+    other.id.clear();
+    other.entries = {{true, "", 2}};
+    A::save(dir.path, other);
+    REQUIRE(other.id != id);
+
+    // Give the second file a known earlier timestamp, even on coarse filesystems.
+    auto previous = json::parse(std::ifstream(dir.file(other.id)));
+    previous["updated"] = 1;
+    std::ofstream(dir.file(other.id)) << previous;
+    chat.entries.push_back({true, "How wide?"});
+    A::save(dir.path, chat);
+    CHECK(chat.id == id);
+    const auto saved = A::list(dir.path);
+    REQUIRE(saved.size() == 2);
+    CHECK(saved[0].id == id);
+    CHECK(saved[0].provider == chat.provider);
+    CHECK(saved[0].provider_slot == chat.provider_slot);
+    CHECK(saved[0].model == chat.model);
+    CHECK(saved[0].updated == chat.updated);
+    REQUIRE(saved[0].entries.size() == 3);
+    CHECK(saved[0].entries[0].user);
+    CHECK(saved[0].entries[0].text == chat.entries[0].text);
+    CHECK(saved[0].entries[0].attachments == 1);
+    CHECK_FALSE(saved[0].entries[1].user);
+    CHECK(saved[0].entries[1].text == chat.entries[1].text);
+    CHECK(saved[0].entries.back().text == "How wide?");
+    REQUIRE(saved[1].entries.size() == 1);
+    CHECK(saved[1].entries.front().attachments == 2);
+    const auto raw = json::parse(std::ifstream(dir.file(id)));
+    CHECK(raw.size() == 7);
+    CHECK(raw.at("entries").front() == json({{"user", true}, {"text", chat.entries[0].text}, {"attachments", 1}}));
+    A::remove(dir.path, id);
+    REQUIRE(A::list(dir.path).size() == 1);
+    CHECK(A::list(dir.path).front().id == other.id);
+    CHECK_FALSE(std::filesystem::exists(dir.file(id)));
+}
+
+TEST_CASE("Chat history rejects malformed identifiers and skips broken files", "[AIPrintAssistant][fast]")
+{
+    namespace A = AI::Archive;
+    ChatFolder dir;
+    A::Chat    chat;
+    chat.entries = {{true, "Hello"}};
+    A::save(dir.path, chat);
+    const auto id = chat.id;
+    for (const std::string bad : {"../outside", "bad/id", "..\\outside", "C:\\outside", "0123456789abcdef0123456789abcde."}) {
+        chat.id = bad;
+        CHECK_THROWS_AS(A::save(dir.path, chat), std::runtime_error);
+        CHECK_THROWS_AS(A::remove(dir.path, bad), std::runtime_error);
+    }
+    const auto valid = json::parse(std::ifstream(dir.file(id)));
+    const auto broken_id = id == std::string(32, 'a') ? std::string(32, 'b') : std::string(32, 'a');
+    const auto check_invalid = [&](const std::string& bytes) {
+        std::ofstream(dir.file(broken_id), std::ios::binary) << bytes;
+        const auto saved = A::list(dir.path);
+        REQUIRE(saved.size() == 1);
+        CHECK(saved.front().id == id);
+    };
+    check_invalid("{");
+    check_invalid(valid.dump()); // Filename does not match the stored ID.
+    check_invalid(std::string(A::MAX_CHAT_BYTES + 1, 'x'));
+    auto bad = valid;
+    bad["id"] = broken_id;
+    bad["entries"][0]["attachments"] = -1;
+    check_invalid(bad.dump());
+    bad["entries"][0]["attachments"] = 0;
+    bad["entries"][0]["user"] = false;
+    check_invalid(bad.dump());
+    bad["entries"] = json::array();
+    check_invalid(bad.dump());
+}
+
+TEST_CASE("Invalid or oversized updates leave the last saved chat intact", "[AIPrintAssistant][fast]")
+{
+    namespace A = AI::Archive;
+    ChatFolder dir;
+    A::Chat    chat;
+    CHECK_THROWS_AS(A::save(dir.path, chat), std::runtime_error);
+    chat.entries = {{true, "Original"}};
+    A::save(dir.path, chat);
+    chat.provider_slot = "https://example.invalid/";
+    CHECK_THROWS_AS(A::save(dir.path, chat), std::runtime_error);
+    chat.provider_slot.clear();
+    chat.entries.front().text = std::string(A::MAX_CHAT_BYTES + 1, 'x');
+    CHECK_THROWS_AS(A::save(dir.path, chat), std::runtime_error);
+    chat.entries.front().text.assign(A::MAX_CHAT_BYTES / 2, '\n'); // Escapes push the encoded size over the limit.
+    CHECK_THROWS_AS(A::save(dir.path, chat), std::runtime_error);
+    chat.entries.assign(A::MAX_ENTRIES + 1, {true, "x"});
+    CHECK_THROWS_AS(A::save(dir.path, chat), std::runtime_error);
+    const auto saved = A::list(dir.path);
+    REQUIRE(saved.size() == 1);
+    CHECK(saved.front().entries.front().text == "Original");
 }

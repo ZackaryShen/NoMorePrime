@@ -662,47 +662,7 @@ bool is_stable(float height, const ExPolygon &overhang, float strength_z)
     return moment / stability > 3.;
 }
 
-void TreeSupport::detect_overhangs(bool check_support_necessity/* = false*/)
-{
-    bool tree_support_enable = m_object_config->enable_support.value && is_tree(m_object_config->support_type.value);
-    if (!tree_support_enable && !check_support_necessity) {
-        BOOST_LOG_TRIVIAL(info) << "Tree support is disabled.";
-        return;
-    }
-
-    // Clear and create Tree Support Layers
-    m_object->clear_support_layers();
-    m_object->clear_tree_support_preview_cache();
-
-    const PrintObjectConfig& config = m_object->config();
-    SupportType stype = support_type;
-    const coordf_t radius_sample_resolution = g_config_tree_support_collision_resolution;
-    const double nozzle_diameter = m_object->print()->config().nozzle_diameter.get_at(0);
-    const coordf_t extrusion_width = config.get_abs_value("line_width", nozzle_diameter);
-    const coordf_t extrusion_width_scaled = scale_(extrusion_width);
-    const coordf_t max_bridge_length = scale_(config.max_bridge_length.value);
-    const bool bridge_no_support = max_bridge_length > 0;
-    const bool support_critical_regions_only = config.support_critical_regions_only.value;
-    bool config_remove_small_overhangs = config.support_remove_small_overhang.value;
-    bool config_detect_sharp_tails = g_config_support_sharp_tails;
-    const int enforce_support_layers = config.enforce_support_layers.value;
-    const double area_thresh_well_supported = SQ(scale_(6));
-    const double length_thresh_well_supported = scale_(6);
-    const double length_thresh_small_overhang = scale_(2);
-    const double radius_thresh_small_overhang = 2.5 * extrusion_width_scaled;
-    static const double sharp_tail_max_support_height = 16.f;
-    // a region is considered well supported if the number of layers below it exceeds this threshold
-    const int thresh_layers_below = 10 / config.layer_height;
-    // +1 makes the threshold inclusive
-    double thresh_angle = config.support_threshold_angle.value > EPSILON ? config.support_threshold_angle.value + 1 : 30;
-    thresh_angle = std::min(thresh_angle, 89.); // should be smaller than 90
-    const double threshold_rad = Geometry::deg2rad(thresh_angle);
-    // FIXME this is a fudge constant!
-    double support_tree_tip_diameter = 0.8;
-    auto   enforcer_overhang_offset  = scaled<double>(support_tree_tip_diameter);
-
-    // for small overhang removal
-    struct OverhangCluster {
+struct TreeSupport::OverhangCluster {
         std::map<int, ExPolygons> layer_overhangs;
         ExPolygons merged_poly;
         BoundingBox merged_bbox;
@@ -839,10 +799,9 @@ void TreeSupport::detect_overhangs(bool check_support_necessity/* = false*/)
             else if (merged_bbox.size().any_comp(thresh_big_overhang, ">") && min_layer < 20)
                 if (!overlaps(merged_poly, outlines_below_eroded)) set_type(ThinPlate, true);
         }
-    };
-    std::vector<OverhangCluster> overhangClusters;
 
-    auto find_and_insert_cluster = [](auto &regionClusters, const ExPolygon &region, int layer_nr, coordf_t offset) {
+    static OverhangCluster* insert(std::vector<OverhangCluster>& regionClusters, const ExPolygon& region, int layer_nr, coordf_t offset)
+    {
         OverhangCluster *cluster = nullptr;
         for (int i = 0; i < regionClusters.size(); i++) {
             auto cluster_i = &regionClusters[i];
@@ -855,8 +814,72 @@ void TreeSupport::detect_overhangs(bool check_support_necessity/* = false*/)
             cluster = &regionClusters.emplace_back(&region, layer_nr);
         }
         return cluster;
-    };
+    }
+};
 
+bool TreeSupport::only_small_overhangs(const std::map<int, ExPolygons>& overhangs, coordf_t width_scaled,
+                                       const std::function<const ExPolygons&(int)>& outline)
+{
+    const double radius = 2.5 * width_scaled;
+    std::vector<OverhangCluster> clusters;
+    for (const auto& [layer, regions] : overhangs)
+        for (const auto& region : regions)
+            OverhangCluster::insert(clusters, region, layer, width_scaled);
+    for (auto& cluster : clusters) {
+        cluster.check_small_overhang(width_scaled, scale_(2.), radius);
+        if (!cluster.is_type(Small))
+            return false;
+        // The native pass has the cumulative outline ready. For a single feature subtract the
+        // expanded layers lazily, stopping as soon as the projection below covers the cluster.
+        ExPolygons deep = cluster.merged_poly;
+        for (int i = cluster.min_layer - 1; i >= 0 && !deep.empty(); --i)
+            deep = diff_ex(deep, offset_ex(outline(i), radius));
+        if (!deep.empty())
+            return false;
+    }
+    return true;
+}
+
+void TreeSupport::detect_overhangs(bool check_support_necessity/* = false*/)
+{
+    bool tree_support_enable = m_object_config->enable_support.value && is_tree(m_object_config->support_type.value);
+    if (!tree_support_enable && !check_support_necessity) {
+        BOOST_LOG_TRIVIAL(info) << "Tree support is disabled.";
+        return;
+    }
+
+    // Clear and create Tree Support Layers
+    m_object->clear_support_layers();
+    m_object->clear_tree_support_preview_cache();
+
+    const PrintObjectConfig& config = m_object->config();
+    SupportType stype = support_type;
+    const coordf_t radius_sample_resolution = g_config_tree_support_collision_resolution;
+    const double nozzle_diameter = m_object->print()->config().nozzle_diameter.get_at(0);
+    const coordf_t extrusion_width = config.get_abs_value("line_width", nozzle_diameter);
+    const coordf_t extrusion_width_scaled = scale_(extrusion_width);
+    const coordf_t max_bridge_length = scale_(config.max_bridge_length.value);
+    const bool bridge_no_support = max_bridge_length > 0;
+    const bool support_critical_regions_only = config.support_critical_regions_only.value;
+    bool config_remove_small_overhangs = config.support_remove_small_overhang.value;
+    bool config_detect_sharp_tails = g_config_support_sharp_tails;
+    const int enforce_support_layers = config.enforce_support_layers.value;
+    const double area_thresh_well_supported = SQ(scale_(6));
+    const double length_thresh_well_supported = scale_(6);
+    const double length_thresh_small_overhang = scale_(2);
+    const double radius_thresh_small_overhang = 2.5 * extrusion_width_scaled;
+    static const double sharp_tail_max_support_height = 16.f;
+    // a region is considered well supported if the number of layers below it exceeds this threshold
+    const int thresh_layers_below = 10 / config.layer_height;
+    // +1 makes the threshold inclusive
+    double thresh_angle = config.support_threshold_angle.value > EPSILON ? config.support_threshold_angle.value + 1 : 30;
+    thresh_angle = std::min(thresh_angle, 89.); // should be smaller than 90
+    const double threshold_rad = Geometry::deg2rad(thresh_angle);
+    // FIXME this is a fudge constant!
+    double support_tree_tip_diameter = 0.8;
+    auto   enforcer_overhang_offset  = scaled<double>(support_tree_tip_diameter);
+
+    std::vector<OverhangCluster> overhangClusters;
     if (!is_tree(stype)) return;
 
     max_cantilever_dist = 0;
@@ -1154,7 +1177,7 @@ void TreeSupport::detect_overhangs(bool check_support_necessity/* = false*/)
             break;
         Layer* layer = m_object->get_layer(layer_nr);
         for (auto& overhang : overhangs_all_layers[layer_nr]) {
-            OverhangCluster* cluster = find_and_insert_cluster(overhangClusters, overhang, layer_nr, extrusion_width_scaled);
+            OverhangCluster* cluster = OverhangCluster::insert(overhangClusters, overhang, layer_nr, extrusion_width_scaled);
             if (overlaps({ overhang }, layer->cantilevers))
                 cluster->set_type(Cantilever, true);
         }

@@ -401,6 +401,11 @@ if (WIN32)
     endif()
 endif ()
 
+if (WIN32)
+    include(OrcaAgent/Agent.cmake)
+    add_dependencies(Snapmaker_Orca snapmaker-orca-mcp)
+endif()
+
 # Link the resources dir to where Slic3r GUI expects it
 set(output_dlls_Release "")
 set(output_dlls_Debug "")

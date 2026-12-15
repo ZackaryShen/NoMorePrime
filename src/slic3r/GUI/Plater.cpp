@@ -156,6 +156,7 @@
 #include "RemovableDriveManager.hpp"
 #include "InstanceCheck.hpp"
 #include "NotificationManager.hpp"
+#include "AIModelTools.hpp"
 #include "PresetComboBoxes.hpp"
 #include "PlaterFilamentComboBox.hpp"
 #include "MsgDialog.hpp"
@@ -10096,6 +10097,11 @@ struct Plater::priv
     // Cached text from the last push — used so close_validate_error_notification /
     // close_slicing_serious_warning_notification can match exactly (compare_text is exact-match).
     std::string          cold_plate_last_error_text;
+    // The print-risk warning last shown for each object of the plate. It is kept when the user closes
+    // the notification, so that the same warning is not shown to them a second time.
+    std::map<ObjectID, std::string>     ai_risk_shown;
+    // Reads the features of the plate's objects in the background, for the warnings about supports.
+    std::unique_ptr<AIPrintRiskMonitor> ai_risk_monitor;
     std::string          cold_plate_last_serious_warning_text;
 
     MenuFactory menus;
@@ -11212,6 +11218,8 @@ Plater::priv::priv(Plater *q, MainFrame *main_frame)
 
 Plater::priv::~priv()
 {
+    // Its workers read copies of the model; they are stopped before anything else goes.
+    ai_risk_monitor.reset();
     if (config != nullptr)
         delete config;
     // Saves the database of visited (already shown) hints into hints.ini.
@@ -13617,6 +13625,7 @@ unsigned int Plater::priv::update_background_process(bool force_validation, bool
         q->post_process_string_object_exception(err);
         BOOST_LOG_TRIVIAL(info) << __FUNCTION__ << boost::format(": validate err=%1%, warning=%2%")%err.string%warning.string;
         last_validation = {partplate_list.get_curr_plate_index(), err.string.empty() ? "ok" : "error", err.string, warning.string};
+        q->sync_ai_print_risks();
 
         if (err.string.empty()) {
             // Pass a warning from validation and either show a notification,
@@ -15228,6 +15237,9 @@ void Plater::priv::on_slicing_began()
         m_slice_start_time    = std::chrono::steady_clock::now();
     m_slice_timing_active = true;
     last_slicing          = {partplate_list.get_curr_plate_index(), "running"};
+    // Slicing needs the processor that the background reading of features would take.
+    if (ai_risk_monitor)
+        ai_risk_monitor->pause();
     clear_warnings();
     notification_manager->close_notification_of_type(NotificationType::SignDetected);
     notification_manager->close_notification_of_type(NotificationType::ExportFinished);
@@ -15301,6 +15313,9 @@ bool Plater::priv::warnings_dialog()
 //BBS: add project slice logic
 void Plater::priv::on_process_completed(SlicingProcessCompletedEvent &evt)
 {
+    // The background reading of features stood back for slicing; it goes on now.
+    if (ai_risk_monitor)
+        ai_risk_monitor->update();
     BOOST_LOG_TRIVIAL(debug) << __FUNCTION__ << boost::format(": enter, m_ignore_event %1%, status %2%")%m_ignore_event %evt.status();
     //BBS:ignore cancel event for some special case
     if (m_ignore_event)
@@ -22919,8 +22934,76 @@ bool Plater::is_plate_blocked_by_cold_plate(int plate_index) const
     return get_cold_plate_compat_state(plate_index).state == ColdPlateCompatState::BlockedError;
 }
 
+void Plater::sync_ai_print_risks()
+{
+    auto* manager = get_notification_manager();
+    if (manager == nullptr)
+        return;
+    auto&      shown = p->ai_risk_shown;
+    const bool on    = printer_technology() == ptFFF && wxGetApp().app_config->get("ai_print_assistant", "risk_check") != "0";
+    // What each object of the current plate should be warned about now, and whether the assistant has a fix for it.
+    std::map<ObjectID, std::pair<std::string, bool>> wanted;
+    if (PartPlate* plate = on ? get_partplate_list().get_curr_plate() : nullptr)
+        for (const ModelObject* object : plate->get_objects_on_this_plate()) {
+            const auto risks = ai_print_risks(*this, *object);
+            if (risks.empty())
+                continue;
+            const bool fixable = std::any_of(risks.begin(), risks.end(), [](const auto& risk) { return risk.fixable; });
+            wanted[object->id()] = {ai_print_risk_text(object->name, risks), fixable};
+        }
+    // Two objects of one name and one risk share a notification, which the notification manager
+    // keeps once for a text: when it goes with one of them, the other's is put up again.
+    std::set<std::string> closed;
+    for (auto it = shown.begin(); it != shown.end();)
+        if (const auto still = wanted.find(it->first); still == wanted.end() || still->second.first != it->second) {
+            manager->close_ai_print_risk_notification(it->first);
+            closed.insert(it->second);
+            it = shown.erase(it);
+        } else
+            ++it;
+    for (auto& [id, text] : shown)
+        if (closed.count(text) > 0)
+            text.clear();
+    for (const auto& [id, risk] : wanted) {
+        auto& last = shown[id];
+        // Shown already, or closed by the user as it reads now.
+        if (last == risk.first)
+            continue;
+        last = risk.first;
+        BOOST_LOG_TRIVIAL(info) << "Print assistant: warning for object " << id.id << (risk.second ? " with a fix: " : ": ") << risk.first;
+        if (!risk.second) {
+            manager->push_ai_print_risk_notification(risk.first, id);
+            continue;
+        }
+        const auto object_id = std::to_string(id.id);
+        manager->push_ai_print_risk_notification(risk.first, id, _u8L("Fix it"), [object_id](wxEvtHandler*) {
+            // After the click has been handled: opening the panel lays the window out again.
+            wxGetApp().CallAfter([object_id] {
+                if (wxGetApp().mainframe != nullptr)
+                    wxGetApp().mainframe->show_ai_print_risk(object_id);
+            });
+            return false;
+        });
+    }
+    if (on) {
+        if (!p->ai_risk_monitor)
+            p->ai_risk_monitor = std::make_unique<AIPrintRiskMonitor>(*this);
+        p->ai_risk_monitor->update();
+    }
+}
+
+void Plater::dismiss_ai_print_risk(const std::string& object_id)
+{
+    // The text stays in the list of what was shown, which keeps the warning from coming back as it reads now.
+    for (const auto& [id, text] : p->ai_risk_shown)
+        if (std::to_string(id.id) == object_id)
+            get_notification_manager()->close_ai_print_risk_notification(id);
+}
+
 bool Plater::sync_cold_plate_notification()
 {
+    // The assistant's own warnings follow every event that this one follows.
+    sync_ai_print_risks();
     PartPlate* curr_plate = get_partplate_list().get_curr_plate();
     if (curr_plate == nullptr) {
         BOOST_LOG_TRIVIAL(warning) << "[Plater] sync_cold_plate_notification: curr_plate is null";

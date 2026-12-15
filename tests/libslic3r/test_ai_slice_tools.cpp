@@ -2,6 +2,7 @@
 #include <catch2/catch_approx.hpp>
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
 #include "libslic3r/AISliceTools.hpp"
+#include "libslic3r/GCode/ConflictChecker.hpp"
 #include "libslic3r/GCode/GCodeProcessor.hpp"
 #include "libslic3r/Print.hpp"
 #include "libslic3r/TriangleMesh.hpp"
@@ -119,6 +120,16 @@ TEST_CASE("Assistant compares a slice with the one before it", "[AIPrintAssistan
     CHECK(AI::compare_slices(standing, turned)["attention"].size() == 1);
     // A longer print that still reaches the top is a cost, not a loss.
     CHECK(AI::compare_slices(before, slice(28687.f, 1149, 92.04f, 60000.))["attention"].empty());
+    // Both thresholds are inclusive, even when subtraction rounds down.
+    CHECK(AI::compare_slices(before, slice(17389.f, 1149, 92.03f, 51000.))["attention"].empty());
+    CHECK(AI::compare_slices(before, slice(17389.f, 1149, 92.02f, 51000.))["attention"].size() == 1);
+    standing["printed_height_mm"] = 10.9;
+    standing["objects_height_mm"] = 10.6;
+    turned["printed_height_mm"]   = 10.;
+    turned["objects_height_mm"]   = 10.;
+    CHECK(AI::compare_slices(standing, turned)["attention"].empty());
+    turned["printed_height_mm"] = 9.99;
+    CHECK(AI::compare_slices(standing, turned)["attention"].size() == 1);
 }
 
 TEST_CASE("Assistant height windows include repeated heights and separate travel from extrusion ranges", "[AIPrintAssistant][fast]")
@@ -297,6 +308,117 @@ TEST_CASE("Assistant G-code issues list native G-code checks compactly", "[AIPri
     result.bed_match_result = BedMatchResult(false, "Bad\xff plate", 1);
     CHECK_NOTHROW(AI::gcode_issues(result).dump());
     CHECK_NOTHROW(AI::summarize_slice(result, 0, json::object()).dump());
+}
+
+TEST_CASE("Slice conflicts report the lowest crossing and preserve the first pair on that layer", "[AIPrintAssistant][fast]")
+{
+    Model model;
+    for (const char* name : {"Base", "First", "Later"}) {
+        auto* object = model.add_object();
+        object->name = name;
+        object->add_volume(make_cube(20., 20., 20.));
+        object->add_instance();
+        object->ensure_on_bed();
+    }
+    PrintRegion region(static_cast<const PrintRegionConfig&>(FullPrintConfig::defaults()));
+    Print print;
+    print.set_status_silent();
+    print.apply(model, DynamicPrintConfig::full_print_config());
+    REQUIRE(print.objects().size() == 3);
+    PrintObjectPtrs objects;
+    for (PrintObject* object : print.objects())
+        objects.push_back(object);
+
+    const auto add_path = [&](PrintObject* object, int index, Polyline line, double height = 0.25, double first_z = 0.) {
+        const double bottom = first_z + 0.25 * index;
+        auto* layer = object->add_layer(index, height, bottom + height, bottom + height * 0.5);
+        const auto& shift = object->instances().front().shift;
+        line.translate(-shift.x(), -shift.y());
+        ExtrusionPath path(erPerimeter, 0.1, 0.4f, float(height));
+        path.polyline = std::move(line);
+        layer->add_region(&region)->perimeters.append(path);
+    };
+    const auto horizontal = [] { return Polyline({Point::new_scale(1., 10.), Point::new_scale(19., 10.)}); };
+    const auto vertical = [](double x, bool crosses) {
+        return Polyline({Point::new_scale(x, crosses ? 5. : 12.), Point::new_scale(x, 15.)});
+    };
+
+    SECTION("Two pairs cross at 1.25 mm, only the later pair crosses higher up")
+    {
+        for (int i = 0; i < 64; ++i) {
+            add_path(objects[0], i, horizontal());
+            add_path(objects[1], i, vertical(6., i == 5));
+            add_path(objects[2], i, vertical(14., i >= 5));
+        }
+        for (int attempt = 0; attempt < 16; ++attempt) {
+            const auto hit = ConflictChecker::find_inter_of_lines_in_diff_objs(objects, std::nullopt);
+            REQUIRE(hit.has_value());
+            CHECK(hit->_height == Catch::Approx(1.25));
+            CHECK(hit->_obj1 == objects[1]);
+            CHECK(hit->_obj2 == objects[0]);
+        }
+    }
+    SECTION("No intersection on any layer")
+    {
+        for (int i = 0; i < 16; ++i) {
+            add_path(objects[0], i, horizontal());
+            add_path(objects[1], i, vertical(6., false));
+        }
+        CHECK_FALSE(ConflictChecker::find_inter_of_lines_in_diff_objs(objects, std::nullopt).has_value());
+    }
+    SECTION("Stacked parts touch at a layer boundary but share no printed height")
+    {
+        add_path(objects[0], 0, horizontal());
+        add_path(objects[1], 1, vertical(6., true));
+        CHECK_FALSE(ConflictChecker::find_inter_of_lines_in_diff_objs(objects, std::nullopt).has_value());
+    }
+    SECTION("Roundoff at a high shared boundary does not create an overlap")
+    {
+        add_path(objects[0], 0, horizontal(), 0.3, 1023.9);
+        add_path(objects[1], 0, vertical(6., true), 0.3, 1024.2);
+        CHECK_FALSE(ConflictChecker::find_inter_of_lines_in_diff_objs(objects, std::nullopt).has_value());
+    }
+    SECTION("The first occupied layers can be above the bed")
+    {
+        add_path(objects[0], 40, horizontal());
+        add_path(objects[1], 40, vertical(6., true));
+        const auto hit = ConflictChecker::find_inter_of_lines_in_diff_objs(objects, std::nullopt);
+        REQUIRE(hit.has_value());
+        CHECK(hit->_height == Catch::Approx(10.));
+    }
+    SECTION("A thicker layer crosses a shorter layer starting partway through it")
+    {
+        add_path(objects[0], 0, horizontal(), 0.5);
+        add_path(objects[1], 0, vertical(6., false));
+        add_path(objects[1], 1, vertical(6., true));
+        const auto hit = ConflictChecker::find_inter_of_lines_in_diff_objs(objects, std::nullopt);
+        REQUIRE(hit.has_value());
+        CHECK(hit->_height == Catch::Approx(0.25));
+    }
+    SECTION("Separate layers after a gap must not be checked against one another")
+    {
+        add_path(objects[0], 0, horizontal());
+        add_path(objects[0], 6, horizontal());
+        add_path(objects[1], 0, vertical(6., false));
+        add_path(objects[1], 3, vertical(6., true));
+        CHECK_FALSE(ConflictChecker::find_inter_of_lines_in_diff_objs(objects, std::nullopt).has_value());
+    }
+    SECTION("The wipe tower remains the first reported object")
+    {
+        FakeWipeTower tower{};
+        tower.pos.setZero();
+        tower.plate_origin.setZero();
+        for (int i = 0; i < 8; ++i) {
+            add_path(objects[0], i, horizontal());
+            tower.outer_wall[0.25f * (i + 1)].push_back(vertical(6., i >= 1));
+        }
+        const auto hit = ConflictChecker::find_inter_of_lines_in_diff_objs({objects[0]}, &tower);
+        REQUIRE(hit.has_value());
+        CHECK(hit->_height == Catch::Approx(0.25));
+        CHECK(hit->_objName1 == "WipeTower");
+        CHECK(hit->_obj1 == nullptr);
+        CHECK(hit->_obj2 == objects[0]);
+    }
 }
 
 TEST_CASE("Assistant print warnings are empty for a print that has not been sliced", "[AIPrintAssistant][fast]")

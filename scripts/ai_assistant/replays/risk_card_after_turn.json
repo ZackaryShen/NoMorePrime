@@ -1,0 +1,14 @@
+[
+  {
+    "calls": [
+      { "say": "I have read the arm's features. (Nothing is changed in this turn, so the application offers its own fix when the turn ends.)" },
+      { "name": "get_model_features", "arguments": { "object_id": "$object" } }
+    ]
+  },
+  {
+    "calls": [
+      { "risk": "confirm" },
+      { "name": "get_print_context", "arguments": { "object_id": "$object" } }
+    ]
+  }
+]

@@ -5076,8 +5076,8 @@ ExtrusionLayers FakeWipeTower::getTrueExtrusionLayersFromWipeTower() const
             paths.push_back(path);
         }
         el.paths = std::move(paths);
-        el.bottom_z = it->first - layer_heights[index];
-        el.layer = nullptr;
+        el.bottom_z = wtels.empty() ? 0. : wtels.back().top_z;
+        el.top_z = it->first;
         wtels.push_back(el);
     }
     return wtels;

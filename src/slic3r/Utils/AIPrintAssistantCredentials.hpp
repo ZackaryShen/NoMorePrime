@@ -6,11 +6,14 @@
 
 namespace Slic3r::AIPrintAssistant {
 
+std::string custom_provider_slot(const CustomProvider& provider);
+
+// Pass provider_id for built-ins and custom_provider_slot for user-defined endpoints.
 // OS credential storage is scoped to the application data directory and provider.
 // The stored key, or nothing when there is none or the store cannot be read.
-std::optional<std::string> find_api_key(Provider provider, const std::string& profile);
+std::optional<std::string> find_api_key(const std::string& slot, const std::string& profile);
 // Throws without including credentials if the OS store cannot be used.
-std::string load_api_key(Provider provider, const std::string& profile);
-void        save_api_key(Provider provider, const std::string& profile, const std::string& key);
+std::string load_api_key(const std::string& slot, const std::string& profile);
+void        save_api_key(const std::string& slot, const std::string& profile, const std::string& key);
 
 } // namespace Slic3r::AIPrintAssistant

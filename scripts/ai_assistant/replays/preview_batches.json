@@ -1,0 +1,18 @@
+[
+  {"calls": [
+    {"name":"get_print_context","arguments":{"object_id":"$object"}},
+    {"name":"propose_settings","arguments":{
+      "schema_version":2,"context_id":"$settings","object_id":"$object","outcome":"propose_changes","explanation":"Preview 5 wall loops.",
+      "changes":[{"key":"wall_loops","value":"5","why":"Preview 5 wall loops.","basis":"user_request","reference":"Preview 5 wall loops.","impact":"medium"}]}},
+    {"preview":"apply"}
+  ]},
+  {"calls": [
+    {"name":"get_print_context","arguments":{"object_id":"$object"}},
+    {"name":"propose_settings","arguments":{
+      "schema_version":2,"context_id":"$settings","object_id":"$object","outcome":"propose_changes","explanation":"Preview 6 wall loops.",
+      "changes":[{"key":"wall_loops","value":"6","why":"Preview 6 wall loops.","basis":"user_request","reference":"Preview 6 wall loops.","impact":"medium"}]}},
+    {"preview":"apply"},
+    {"preview":"revert"},
+    {"name":"get_print_context","arguments":{"object_id":"$object"}}
+  ]}
+]

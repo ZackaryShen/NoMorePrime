@@ -463,6 +463,11 @@ public:
 
     void detect_overhangs(bool check_support_necessity = false);
 
+    // Check an unpainted region before slicing, using the same clusters as detect_overhangs.
+    // The map holds the areas past the angle threshold, keyed by zero-based layer index.
+    static bool only_small_overhangs(const std::map<int, ExPolygons>& overhangs, coordf_t width_scaled,
+                                     const std::function<const ExPolygons&(int)>& outline);
+
     SupportNode* create_node(const Point  position,
         const int    distance_to_top,
         const int    obj_layer_nr,
@@ -507,6 +512,8 @@ public:
     std::vector<std::pair<Vec3f, Vec3f>>      m_vertical_enforcer_points;
 
 private:
+    struct OverhangCluster;
+
     /*!
      * \brief Generator for model collision, avoidance and internal guide volumes
      *

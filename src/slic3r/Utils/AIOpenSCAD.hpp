@@ -1,10 +1,12 @@
 #pragma once
 
 #include <atomic>
+#include <optional>
 #include <string>
 #include <thread>
 #include <boost/filesystem/path.hpp>
 #include <nlohmann/json.hpp>
+#include "libslic3r/AIGeneratedModel.hpp"
 #include "libslic3r/TriangleMesh.hpp"
 
 namespace Slic3r::AIPrintAssistant {
@@ -27,10 +29,16 @@ public:
         TriangleMesh   mesh;
         nlohmann::json summary;
         std::string    view_png_base64; // Rendered view of the mesh; empty if rendering failed.
-        double         seconds = 0.;
+        double         seconds = 0.;    // OpenSCAD's own time
+        // The way up the mesh prints most easily, when a support angle was given, and what choosing it took.
+        std::optional<PrintOrientation> way;
+        double                          way_seconds = 0.;
     };
 
-    explicit OpenSCADRun(std::string code, boost::filesystem::path openscad = find_openscad());
+    // With support_angle_deg the thread also chooses the way up the mesh prints most easily (see
+    // best_orientation), which takes seconds on a dense mesh and would hold the window otherwise.
+    explicit OpenSCADRun(std::string code, boost::filesystem::path openscad = find_openscad(),
+                         std::optional<double> support_angle_deg = {}, bool render_view = true);
     ~OpenSCADRun();
     OpenSCADRun(const OpenSCADRun&)            = delete;
     OpenSCADRun& operator=(const OpenSCADRun&) = delete;
@@ -42,6 +50,8 @@ public:
 private:
     void                    run(const std::string& code);
     boost::filesystem::path m_openscad;
+    std::optional<double>   m_support_angle;
+    bool                    m_render_view;
     std::atomic<bool>       m_cancel{false}, m_done{false};
     Result                  m_result;
     std::thread             m_thread;

@@ -375,8 +375,16 @@ set(lisbslic3r_sources
     AIModelTools.hpp
     AIGeneratedModel.cpp
     AIGeneratedModel.hpp
+    AIDesignChecks.cpp
+    AIDesignChecks.hpp
+    AIDesignLibrary.cpp
+    AIDesignLibrary.hpp
+    AIDesignViews.cpp
+    AIDesignViews.hpp
     AIModelFeatures.cpp
     AIModelFeatures.hpp
+    AIPrintRisks.cpp
+    AIPrintRisks.hpp
     AIPrintAssistantCatalog.cpp
     AIPrintAssistant.hpp
     PrintConfig.hpp

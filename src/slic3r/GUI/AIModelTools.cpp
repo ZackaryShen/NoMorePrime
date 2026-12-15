@@ -1,4 +1,5 @@
 #include "AIModelTools.hpp"
+#include "slic3r/Utils/FixModelByWin10.hpp"
 #include "libslic3r/AIPrintAssistant.hpp"
 #include "GUI_App.hpp"
 #include "GUI_ObjectList.hpp"
@@ -19,6 +20,9 @@
 #include "libslic3r/AISliceTools.hpp"
 #include "libslic3r/GCode/GCodeProcessor.hpp"
 #include "libslic3r/Utils.hpp"
+#include "I18N.hpp"
+#include <boost/format.hpp>
+#include <boost/nowide/cstdlib.hpp>
 #include <boost/nowide/fstream.hpp>
 #include <algorithm>
 #include <memory>
@@ -28,6 +32,10 @@
 namespace Slic3r::GUI {
 namespace {
 namespace AI                                       = AIPrintAssistant;
+} // namespace
+// Defined below; the plate context reads it.
+std::vector<AIPrintAssistant::PrintRisk> ai_print_risks(Plater& plater, const ModelObject& object);
+namespace {
 using json                                         = nlohmann::json;
 using Gizmos                                       = GLGizmosManager;
 const std::map<std::string, Gizmos::EType> editors = {{"move", Gizmos::Move},
@@ -54,6 +62,7 @@ DynamicPrintConfig object_settings(const ModelObject& object)
     config.apply(object.config.get());
     return config;
 }
+
 // Latest feature report per object ID, for add_feature_modifier.
 std::map<std::string, AIPrintAssistant::FeatureReport>& feature_reports()
 {
@@ -319,6 +328,42 @@ static json settings_review()
     return review;
 }
 
+DynamicPrintConfig ai_design_config(Plater& plater, const ModelVolume* generated_part)
+{
+    auto        config = wxGetApp().preset_bundle->full_config();
+    auto&       plates = plater.get_partplate_list();
+    auto*       plate  = plates.get_curr_plate();
+    const auto* object = generated_part ? generated_part->get_object() : nullptr;
+    // Parts of a design may have been moved to another plate. Prefer the active instance
+    // when an object is printed on more than one plate.
+    if (object) {
+        const auto& objects = plater.model().objects;
+        const auto  found   = std::find(objects.begin(), objects.end(), object);
+        if (found != objects.end()) {
+            const int oi = int(found - objects.begin());
+            int       chosen = -1;
+            for (size_t ii = 0; ii < object->instances.size(); ++ii) {
+                const int index = plates.find_instance(oi, int(ii));
+                if (index >= 0 && (chosen < 0 || index == plates.get_curr_plate_index()))
+                    chosen = index;
+                if (chosen == plates.get_curr_plate_index())
+                    break;
+            }
+            if (chosen >= 0)
+                plate = plates.get_plate(chosen);
+        }
+    }
+    if (plate)
+        config.apply(*plate->config());
+    if (object) {
+        config.apply(object->config.get());
+        config.apply(generated_part->config.get());
+        if (const int filament = generated_part->extruder_id(); filament > 0)
+            config.set_key_value("extruder", new ConfigOptionInt(filament));
+    }
+    return config;
+}
+
 json ai_plate_context(Plater& plater)
 {
     const auto model  = printer_model();
@@ -361,14 +406,21 @@ json ai_plate_context(Plater& plater)
                                   {"instance_id", id},
                                   {"message", "Part of this instance is below the bed and will not be printed."}});
         }
-        if (!instances.empty())
-            result["objects"].push_back({{"id", std::to_string(object->id().id)},
-                                         {"name", object->name},
-                                         {"part_count", object->volumes.size()},
-                                         {"instances", std::move(instances)},
-                                         {"issues", std::move(issues)}});
+        if (instances.empty())
+            continue;
+        json entry = {{"id", std::to_string(object->id().id)},
+                      {"name", object->name},
+                      {"part_count", object->volumes.size()},
+                      {"instances", std::move(instances)},
+                      {"issues", std::move(issues)}};
+        // What the application's fixed rules find wrong with the object as it would print now.
+        if (plater.printer_technology() == ptFFF)
+            if (const auto risks = ai_print_risks(plater, *object); !risks.empty())
+                entry["print_risks"] = AI::print_risks_json(risks);
+        result["objects"].push_back(std::move(entry));
     }
     if (plater.printer_technology() == ptFFF) {
+        result["design_profile"]   = AI::design_profile(ai_design_config(plater), plater.build_volume().printable_height());
         result["pre_slice_checks"] = pre_slice_checks(plater, *plate, result["objects"]);
         result["settings_review"]  = settings_review();
     }
@@ -448,6 +500,13 @@ AI::ModelToolContext ai_model_context(Plater& plater, bool include_selection, AI
     return context;
 }
 
+static bool repair_available(Plater& plater)
+{
+    const auto& selection = plater.get_selection();
+    return is_windows10() && !plater.model().objects.empty() && !selection.is_empty() && !selection.is_wipe_tower() &&
+           plater.can_fix_through_netfabb();
+}
+
 json ai_model_tools(Plater& plater)
 {
     json  available = json::array();
@@ -459,6 +518,7 @@ json ai_model_tools(Plater& plater)
     available.push_back(
         {{"editor", "variable_layers"}, {"available_for_current_selection", plater.canvas3D()->is_layers_editing_allowed()}});
     available.push_back({{"editor", "color_mixing"}, {"available_for_current_selection", physical_colors().size() >= 2}});
+    available.push_back({{"editor", "repair"}, {"available_for_current_selection", repair_available(plater)}});
     return {{"operations", AI::model_tool_catalog()},
             {"native_editors", available},
             {"notes",
@@ -466,13 +526,62 @@ json ai_model_tools(Plater& plater)
              "file uploads are not model tools."}};
 }
 
-AI::PreparedModelEdit ai_prepare_model_edit(Plater& plater, const AI::ModelOperation& operation)
+namespace {
+void editable(Plater& plater)
 {
     ready(plater);
     if (plater.canvas3D()->is_layers_editing_enabled())
         throw std::runtime_error("Close variable layer height editing before preparing an assistant edit.");
     if (plater.canvas3D()->get_gizmos_manager().get_current_type() != Gizmos::Undefined)
         throw std::runtime_error("Finish or close the active model editor before applying an assistant edit.");
+}
+} // namespace
+
+std::unique_ptr<AIEditMeshWork> AIEditMeshWork::start(Plater& plater, const AI::ModelOperation& operation)
+{
+    editable(plater);
+    auto work = AI::mesh_work(plater.model(), operation);
+    return work ? std::unique_ptr<AIEditMeshWork>(new AIEditMeshWork(std::move(*work))) : nullptr;
+}
+
+AIEditMeshWork::AIEditMeshWork(AI::MeshWork work) : m_work(std::move(work))
+{
+    m_thread = std::thread([this] {
+        const auto since = std::chrono::steady_clock::now();
+        try {
+            m_worked = AI::work_mesh(m_work, [this] {
+                if (m_cancel.load())
+                    throw std::runtime_error("Stopped by the user.");
+            });
+        } catch (const std::exception& error) {
+            m_error = error.what();
+        } catch (...) {
+            m_error = "The mesh operation failed.";
+        }
+        m_seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - since).count();
+        m_done.store(true);
+    });
+}
+
+AIEditMeshWork::~AIEditMeshWork()
+{
+    cancel();
+    if (m_thread.joinable())
+        m_thread.join();
+}
+
+const AI::WorkedMesh& AIEditMeshWork::worked() const
+{
+    if (!m_done.load())
+        throw std::runtime_error("The mesh operation is still running.");
+    if (!m_worked)
+        throw std::runtime_error(m_error.empty() ? "The mesh operation failed." : m_error);
+    return *m_worked;
+}
+
+AI::PreparedModelEdit ai_prepare_model_edit(Plater& plater, const AI::ModelOperation& operation, const AI::WorkedMesh* worked)
+{
+    editable(plater);
     auto       resolved = operation;
     const auto colors   = physical_colors();
     const auto display  = build_mixed_filament_display_context(colors);
@@ -527,7 +636,7 @@ AI::PreparedModelEdit ai_prepare_model_edit(Plater& plater, const AI::ModelOpera
                 features = &it->second;
         }
     auto result = AI::prepare_model_edit(plater.model(), wxGetApp().preset_bundle->mixed_filaments, colors, resolved, resources_dir(),
-                                         plate_center, settings ? &*settings : nullptr, features);
+                                         plate_center, settings ? &*settings : nullptr, features, worked);
     if (result.mixes_changed) {
         // Use the same calibrated preview pipeline as the native mixing dialog.
         auto&                       mix = result.mixes.mixed_filaments().back();
@@ -631,6 +740,8 @@ json ai_run_native_model_tool(Plater& plater, const AI::ModelOperation& operatio
                 throw std::runtime_error("Select an object that supports variable layer heights.");
             plater.canvas3D()->enable_layers_editing(true);
         } else if (editor == "repair") {
+            if (!repair_available(plater))
+                throw std::runtime_error("Select an object or part that supports repair.");
             wxGetApp().obj_list()->fix_through_netfabb();
         } else if (editor == "color_mixing") {
             const auto colors = physical_colors();
@@ -715,6 +826,24 @@ const ModelVolume& ai_generated_part(Plater& plater, const std::string& object_i
     throw std::runtime_error("The object no longer exists. Read get_model_context again.");
 }
 
+std::vector<AI::PlacedPart> ai_generated_set(Plater& plater, const std::string& object_id)
+{
+    const auto& part   = ai_generated_part(plater, object_id);
+    const auto* source = ai_generated_models().find(part);
+    // A design from before designs had parts is alone.
+    if (source->set == 0)
+        return {{source->part, object_id, std::to_string(part.id().id)}};
+    std::vector<AI::PlacedPart> set;
+    for (const auto* object : plater.model().objects)
+        for (const auto* volume : object->volumes)
+            if (const auto* other = ai_generated_models().find(*volume); other && other->set == source->set) {
+                if (other->code != source->code || other->design != source->design || other->parts != source->parts)
+                    throw std::runtime_error("These parts belong to different design revisions. Restore a consistent revision before rebuilding.");
+                set.push_back({other->part, std::to_string(object->id().id), std::to_string(volume->id().id)});
+            }
+    return set;
+}
+
 bool ai_reported_feature(const std::string& object_id, const std::string& feature_id)
 {
     const auto report = feature_reports().find(object_id);
@@ -723,18 +852,20 @@ bool ai_reported_feature(const std::string& object_id, const std::string& featur
                        [&](const AIPrintAssistant::ModelFeature& feature) { return feature.id == feature_id; });
 }
 
-indexed_triangle_set ai_feature_mark(Plater& plater, const std::string& object_id, const std::string& feature_id, bool* underside)
+namespace {
+// The object a cached report is of and the instance it was read at, while both are as the report found
+// them; the object is null once it or its settings have changed.
+struct ReportedObject
 {
-    if (underside)
-        *underside = false;
+    const AI::FeatureReport* report   = nullptr;
+    const ModelObject*       object   = nullptr;
+    size_t                   instance = 0;
+};
+ReportedObject reported_object(Plater& plater, const std::string& object_id)
+{
     const auto report = feature_reports().find(object_id);
     if (report == feature_reports().end())
         return {};
-    const auto feature = std::find_if(report->second.features.begin(), report->second.features.end(),
-                                      [&](const AIPrintAssistant::ModelFeature& item) { return item.id == feature_id; });
-    if (feature == report->second.features.end() || !feature->box.defined)
-        return {};
-    // Only while the object is as the report found it: a mark in the wrong place is worse than none.
     const auto& objects = plater.model().objects;
     const auto  object  = std::find_if(objects.begin(), objects.end(), [&](const ModelObject* o) { return std::to_string(o->id().id) == object_id; });
     if (object == objects.end())
@@ -745,12 +876,81 @@ indexed_triangle_set ai_feature_mark(Plater& plater, const std::string& object_i
     if (instance == instances.end() ||
         AI::feature_geometry_key(**object, size_t(instance - instances.begin()), object_settings(**object)) != report->second.geometry_key)
         return {};
+    return {&report->second, *object, size_t(instance - instances.begin())};
+}
+} // namespace
+
+size_t ai_feature_triangle_limit() { return AI::MAX_FEATURE_TRIANGLES; }
+
+const AI::FeatureReport* ai_fresh_feature_report(Plater& plater, const std::string& object_id)
+{
+    return reported_object(plater, object_id).report;
+}
+
+AI::RiskInputs ai_support_state(Plater& plater, const ModelObject& object, const DynamicPrintConfig* changes, bool shared)
+{
+    auto config = wxGetApp().preset_bundle->full_config();
+    if (changes && shared)
+        config.apply(*changes);
+    if (auto* plate = plater.get_partplate_list().get_curr_plate())
+        config.apply(*plate->config());
+    config.apply(object.config.get());
+    if (changes && !shared)
+        config.apply(*changes);
+    AI::RiskInputs inputs;
+    AI::read_support_state(inputs, object, config);
+    return inputs;
+}
+
+std::vector<std::string> ai_open_cavities(Plater& plater, const std::string& object_id)
+{
+    const auto reported = reported_object(plater, object_id);
+    return reported.report ? AI::open_cavities(*reported.report, *reported.object, reported.instance) : std::vector<std::string>{};
+}
+
+std::vector<AI::PrintRisk> ai_print_risks(Plater& plater, const ModelObject& object)
+{
+    auto           inputs  = ai_support_state(plater, object);
+    const auto&    objects = plater.model().objects;
+    const auto     index   = std::find(objects.begin(), objects.end(), &object) - objects.begin();
+    auto*          plate   = plater.get_partplate_list().get_curr_plate();
+    inputs.printable_height = plater.build_volume().printable_height();
+    // The tallest of its instances on the active plate.
+    for (size_t ii = 0; ii < object.instances.size(); ++ii)
+        if (!plate || plate->contain_instance(int(index), int(ii))) {
+            // From the convex hulls, which are kept: this runs at every check of the plate, and the top
+            // of a hull is the top of its mesh.
+            const auto bounds = object.instance_convex_hull_bounding_box(ii);
+            if (!bounds.defined)
+                continue;
+            inputs.object_height = std::max(inputs.object_height, bounds.max.z());
+            if (object.instances[ii]->printable && AI::avoid_loop_wipe(bounds.size(), inputs.printable_height))
+                inputs.avoid_wipe = true;
+        }
+    const auto reported     = reported_object(plater, std::to_string(object.id().id));
+    if (reported.report)
+        inputs.open_cavities = AI::open_cavities(*reported.report, object, reported.instance);
+    return AI::print_risks(reported.report, inputs);
+}
+
+indexed_triangle_set ai_feature_mark(Plater& plater, const std::string& object_id, const std::string& feature_id, bool* underside)
+{
+    if (underside)
+        *underside = false;
+    // Only while the object is as the report found it: a mark in the wrong place is worse than none.
+    const auto* report = ai_fresh_feature_report(plater, object_id);
+    if (!report)
+        return {};
+    const auto feature = std::find_if(report->features.begin(), report->features.end(),
+                                      [&](const AIPrintAssistant::ModelFeature& item) { return item.id == feature_id; });
+    if (feature == report->features.end() || !feature->box.defined)
+        return {};
     try {
         const bool overhang = feature->kind == "overhang" || feature->kind == "bridge";
         if (underside)
             *underside = overhang;
         // An overhang is marked as a blocker would cover it, the whole underside; other features as they are, a little proud.
-        return feature->kind == "overhang" ? AI::support_blocker_mesh(report->second, {&*feature}, true, 0.) :
+        return feature->kind == "overhang" ? AI::support_blocker_mesh(*report, {&*feature}, true, 0.) :
                                              AI::feature_modifier_mesh(*feature, true, 0.4);
     } catch (const std::exception&) {
         return {};
@@ -767,10 +967,11 @@ AIFeatureDetection::AIFeatureDetection(Plater& plater, const json& arguments)
     m_object_id = arguments["object_id"].get<std::string>();
     if (arguments.contains("kinds"))
         m_kinds = arguments["kinds"].get<std::vector<std::string>>();
-    const int limit = arguments.value("limit", 8);
-    if (limit < 1 || limit > 50)
-        throw std::runtime_error("Use a limit from 1 to 50.");
-    m_limit = size_t(limit);
+    if (const auto limit = arguments.find("limit"); limit != arguments.end()) {
+        if (!limit->is_number_integer() || *limit < 1 || *limit > 50)
+            throw std::runtime_error("Use an integer limit from 1 to 50.");
+        m_limit = limit->get<size_t>();
+    }
     // An unknown kind is refused before any work, not after detection.
     AI::feature_report_json({}, m_kinds, m_limit);
     if (plater.printer_technology() != ptFFF)
@@ -793,11 +994,11 @@ AIFeatureDetection::AIFeatureDetection(Plater& plater, const json& arguments)
                 instance = ii;
         if (instance == object.instances.size())
             break;
-        size_t triangles = 0;
-        for (const auto* volume : object.volumes)
-            triangles += volume->mesh().facets_count();
-        if (triangles > 500000)
-            throw std::runtime_error("Feature detection supports objects up to 500,000 triangles.");
+        // Modifiers and blockers are not read, so they do not count.
+        if (const auto triangles = AI::solid_triangles(object); triangles > ai_feature_triangle_limit())
+            throw std::runtime_error("This object has " + std::to_string(triangles) + " triangles, and its features are read "
+                                     "up to " + std::to_string(ai_feature_triangle_limit()) + ". Tell the user to simplify it first "
+                                     "(right-click the object, Simplify Model), then read it again.");
         auto       settings = object_settings(object);
         const auto cached   = reports.find(m_object_id);
         if (cached != reports.end() && cached->second.geometry_key == AI::feature_geometry_key(object, instance, settings) &&
@@ -831,20 +1032,206 @@ AIFeatureDetection::~AIFeatureDetection()
         m_thread.join();
 }
 
-json AIFeatureDetection::take()
+void AIFeatureDetection::store()
 {
     if (m_thread.joinable())
         m_thread.join();
     if (!m_error.empty())
         throw std::runtime_error(m_error);
-    auto& reports = feature_reports();
-    if (m_report)
-        reports[m_object_id] = std::move(*m_report);
+    if (m_report) {
+        // Where the time went, for the application's log: a reading that takes long is traced from there.
+        double      total = 0.;
+        std::string stages;
+        for (const auto& [stage, ms] : m_report->phase_ms) {
+            // The parts of the layer stage are counted within it.
+            if (stage.rfind("layers: ", 0) != 0)
+                total += ms;
+            if (ms >= 50.)
+                stages += (stages.empty() ? "" : ", ") + stage + " " + std::to_string(int(ms)) + " ms";
+        }
+        BOOST_LOG_TRIVIAL(info) << "Print assistant: features of object " << m_object_id << " read in " << int(total) << " ms ("
+                                << m_report->triangles << " triangles, layer height " << m_report->params.layer_height
+                                << (stages.empty() ? "" : "; " + stages) << ")";
+        feature_reports()[m_object_id] = std::move(*m_report);
+    }
     m_report.reset();
-    const auto cached = reports.find(m_object_id);
-    if (cached == reports.end())
+}
+
+json AIFeatureDetection::take()
+{
+    store();
+    const auto cached = feature_reports().find(m_object_id);
+    if (cached == feature_reports().end())
         throw std::runtime_error("The feature report is no longer available. Read get_model_features again.");
     return AI::feature_report_json(cached->second, m_kinds, m_limit);
+}
+
+namespace {
+bool& monitor_in_scripts()
+{
+    static bool allowed = false;
+    return allowed;
+}
+// The state an object's report depends on, or 0 when the object is not on the active plate.
+std::uint64_t object_state(Plater& plater, const ModelObject& object, size_t index)
+{
+    auto* plate = plater.get_partplate_list().get_curr_plate();
+    for (size_t ii = 0; plate && ii < object.instances.size(); ++ii)
+        if (plate->contain_instance(int(index), int(ii)))
+            return AI::feature_geometry_key(object, ii, object_settings(object));
+    return 0;
+}
+} // namespace
+
+AIPrintRiskMonitor::AIPrintRiskMonitor(Plater& plater) : m_plater(plater)
+{
+    m_timer.Bind(wxEVT_TIMER, [this](wxTimerEvent&) { tick(); });
+}
+
+AIPrintRiskMonitor::~AIPrintRiskMonitor()
+{
+    m_timer.Stop();
+    // Every worker is told to stop before any is waited for.
+    if (m_run)
+        m_run->cancel();
+    for (auto& run : m_stopped)
+        run->cancel();
+}
+
+void AIPrintRiskMonitor::allow_in_scripts(bool allow) { monitor_in_scripts() = allow; }
+
+bool AIPrintRiskMonitor::allowed() const
+{
+    if (m_plater.printer_technology() != ptFFF || wxGetApp().app_config->get("ai_print_assistant", "risk_check") == "0")
+        return false;
+    // As GUI_App reads it: a session that was started with a script to run.
+    const char* script = boost::nowide::getenv("SNAPMAKER_ORCA_AI_SCRIPT");
+    return monitor_in_scripts() || script == nullptr || *script == 0;
+}
+
+void AIPrintRiskMonitor::update()
+{
+    // A project that is being edited is read once it has stood still for a moment.
+    m_changed    = true;
+    m_not_before = std::chrono::steady_clock::now() + std::chrono::milliseconds(1500);
+    if (!m_timer.IsRunning())
+        m_timer.Start(400);
+}
+
+void AIPrintRiskMonitor::stop_run()
+{
+    if (!m_run)
+        return;
+    m_run->cancel();
+    m_stopped.push_back(std::move(m_run));
+    m_object.clear();
+}
+
+void AIPrintRiskMonitor::pause()
+{
+    stop_run();
+    m_changed = true;
+    if (!m_timer.IsRunning())
+        m_timer.Start(400);
+}
+
+void AIPrintRiskMonitor::tick()
+{
+    m_stopped.erase(std::remove_if(m_stopped.begin(), m_stopped.end(), [](const auto& run) { return run->done(); }), m_stopped.end());
+    const auto& objects = m_plater.model().objects;
+    auto        find    = [&](const std::string& id) {
+        return std::find_if(objects.begin(), objects.end(), [&](const ModelObject* o) { return std::to_string(o->id().id) == id; });
+    };
+    if (m_run) {
+        if (m_run->done()) {
+            auto run = std::move(m_run);
+            try {
+                run->store();
+            } catch (const std::exception& error) {
+                BOOST_LOG_TRIVIAL(info) << "Print assistant: the features of object " << m_object << " were not read: " << error.what();
+                m_failed[m_object] = m_state;
+            }
+            // A report that does not hold for the object it was just read from would be read again for ever.
+            if (const auto object = find(m_object);
+                object != objects.end() && object_state(m_plater, **object, size_t(object - objects.begin())) == m_state &&
+                ai_fresh_feature_report(m_plater, m_object) == nullptr)
+                m_failed[m_object] = m_state;
+            m_object.clear();
+            m_changed = true;
+            // Shows what the report says; this calls update(), which is harmless here.
+            m_plater.sync_ai_print_risks();
+        } else if (const auto object = find(m_object);
+                   m_changed && (object == objects.end() || object_state(m_plater, **object, size_t(object - objects.begin())) != m_state))
+            // The object changed under the reading, whose report would describe what is no longer there.
+            stop_run();
+        if (m_run)
+            return;
+    }
+    if (!allowed()) {
+        // Switched off: nothing to do until the next change asks again.
+        if (m_stopped.empty())
+            m_timer.Stop();
+        return;
+    }
+    // While the plate is sliced or the sliced view is open, and while the project is still being edited,
+    // this is looked at again at the next tick.
+    if (m_plater.is_background_process_slicing() || m_plater.is_preview_shown() || std::chrono::steady_clock::now() < m_not_before)
+        return;
+    m_changed = false;
+    for (size_t index = 0; index < objects.size(); ++index) {
+        const auto& object = *objects[index];
+        const auto  id     = std::to_string(object.id().id);
+        const auto  state  = object_state(m_plater, object, index);
+        if (state == 0 || object.volumes.empty() || AI::solid_triangles(object) > ai_feature_triangle_limit())
+            continue;
+        if (const auto failed = m_failed.find(id); failed != m_failed.end() && failed->second == state)
+            continue;
+        if (ai_fresh_feature_report(m_plater, id) != nullptr)
+            continue;
+        try {
+            m_run    = std::make_unique<AIFeatureDetection>(m_plater, json{{"object_id", id}});
+            m_object = id;
+            m_state  = state;
+            return;
+        } catch (const std::exception& error) {
+            BOOST_LOG_TRIVIAL(info) << "Print assistant: the features of object " << id << " cannot be read: " << error.what();
+            m_failed[id] = state;
+        }
+    }
+    // Nothing left to read, and nothing winding down.
+    if (m_stopped.empty())
+        m_timer.Stop();
+}
+
+std::string ai_print_risk_text(const std::string& object_name, const std::vector<AI::PrintRisk>& risks)
+{
+    auto number = [](double value) {
+        const double rounded = std::round(value * 10.) / 10.;
+        return (boost::format(rounded == std::floor(rounded) ? "%.0f" : "%.1f") % rounded).str();
+    };
+    std::string text;
+    auto        add = [&](const std::string& sentence) { text += (text.empty() ? "" : " ") + sentence; };
+    for (const auto& risk : risks) {
+        if (risk.code == "too_tall")
+            add((boost::format(risk.value > risk.limit ?
+                                   _u8L("%1% is %2% mm tall, more than the %3% mm this printer can print.") :
+                                   _u8L("%1% is %2% mm tall, close to the %3% mm this printer can print. Tall prints wobble and come "
+                                        "loose from the plate more easily. Check that the space below the bed is clear and the first "
+                                        "layer sticks well.")) %
+                 object_name % number(risk.value) % number(risk.limit))
+                    .str());
+        else if (risk.code == "supports_needed" && !risk.automatic_support_type.empty())
+            add((boost::format(_u8L("%1% needs supports. Manual mode has no support enforcers.")) % object_name).str());
+        else if (risk.code == "supports_needed")
+            add((boost::format(risk.floating > 0 ? _u8L("%1% has areas that start in mid-air, and supports are off.") :
+                               risk.overhangs > 0 ? _u8L("%1% has overhangs too steep to print in the air, and supports are off.") :
+                                                    _u8L("%1% has bridges too long to print in the air, and supports are off.")) %
+                 object_name)
+                    .str());
+        else if (risk.code == "supports_in_cavity")
+            add((boost::format(_u8L("Supports would grow inside a closed cavity of %1%, where they cannot be taken out.")) % object_name).str());
+    }
+    return text;
 }
 
 json ai_model_source(Plater& plater, const json& arguments)
@@ -854,6 +1241,19 @@ json ai_model_source(Plater& plater, const json& arguments)
     const auto  object_id = arguments["object_id"].get<std::string>();
     const auto& part      = ai_generated_part(plater, object_id);
     const auto* source    = ai_generated_models().find(part);
-    return {{"object_id", object_id}, {"volume_id", std::to_string(part.id().id)}, {"name", source->name}, {"code", source->code}};
+    json result = {{"object_id", object_id}, {"volume_id", std::to_string(part.id().id)}, {"name", source->name}, {"code", source->code}};
+    if (source->design.is_object())
+        result["design"] = source->design;
+    if (plater.printer_technology() == ptFFF)
+        result["design_profile"] = AI::design_profile(ai_design_config(plater, &part), plater.build_volume().printable_height());
+    if (!source->parts.empty()) {
+        // One program draws every part of the design; this object is the one it draws when part holds its name.
+        result["part"]    = source->part;
+        result["parts"]   = source->parts;
+        result["objects"] = json::array();
+        for (const auto& placed : ai_generated_set(plater, object_id))
+            result["objects"].push_back({{"part", placed.part}, {"object_id", placed.object_id}});
+    }
+    return result;
 }
 } // namespace Slic3r::GUI

@@ -151,6 +151,9 @@ enum class NotificationType
     BBLPrinterConfigUpdateAvailable,
 	BBLUserPresetExceedLimit,
         FilamentIncompatibleMixed,
+	// A print risk the assistant's fixed rules found in an object before slicing: too tall, supports needed,
+	// supports inside a closed cavity. Contains ObjectID; one per object.
+	AIPrintRisk,
 };
 
 class NotificationManager
@@ -240,6 +243,10 @@ public:
 	void push_simplify_suggestion_notification(const std::string& text, ObjectID object_id, const std::string& hypertext = "",
 		std::function<bool(wxEvtHandler*)> callback = std::function<bool(wxEvtHandler*)>());
     void set_simplify_suggestion_multiline(const ObjectID oid, bool bMulti);
+	// A print risk of one object, replacing the one shown for it; the link, when given, opens its fix.
+	void push_ai_print_risk_notification(const std::string& text, ObjectID object_id, const std::string& hypertext = "",
+		std::function<bool(wxEvtHandler*)> callback = std::function<bool(wxEvtHandler*)>());
+	void close_ai_print_risk_notification(ObjectID object_id);
 	// Close object warnings, whose ObjectID is not in the list.
 	// living_oids is expected to be sorted.
 	void remove_simplify_suggestion_of_released_objects(const std::vector<ObjectID>& living_oids);
@@ -927,7 +934,8 @@ private:
 		NotificationType::PrintHostUpload,
         NotificationType::ValidateError,
         NotificationType::ValidateWarning,
-        NotificationType::SimplifySuggestion
+        NotificationType::SimplifySuggestion,
+        NotificationType::AIPrintRisk
 	};
 	//prepared (basic) notifications
 	// non-static so its not loaded too early. If static, the translations wont load correctly.

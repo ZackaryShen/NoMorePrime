@@ -1,0 +1,38 @@
+[
+  {
+    "calls": [
+      {
+        "name": "get_model_context",
+        "arguments": {}
+      },
+      {
+        "name": "get_print_context",
+        "arguments": {}
+      },
+      {
+        "name": "propose_settings",
+        "arguments": {
+          "schema_version": 2,
+          "context_id": "$settings",
+          "object_id": "",
+          "outcome": "propose_changes",
+          "explanation": "Turn supports on for this process.",
+          "changes": [
+            {
+              "key": "enable_support",
+              "value": true,
+              "why": "Turn supports on for this print.",
+              "basis": "user_request",
+              "reference": "turn supports on",
+              "impact": "medium"
+            }
+          ]
+        }
+      },
+      {
+        "name": "get_model_context",
+        "arguments": {}
+      }
+    ]
+  }
+]

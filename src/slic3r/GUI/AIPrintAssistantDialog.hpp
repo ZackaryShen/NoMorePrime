@@ -10,6 +10,12 @@ wxWindow* create_ai_print_assistant(wxWindow* parent, Plater* plater, std::funct
 // Runs a conversation from a script file and writes a record of it, for testing the assistant
 // without a person at the keyboard. The file's format is described at the panel's run_script.
 void      run_ai_print_assistant_script(wxWindow* panel, const std::string& path);
+#ifdef _WIN32
+void      request_ai_local_agent(wxWindow* panel);
+#endif
 void      suspend_ai_print_assistant(wxWindow* panel);
+// Shows the card that offers the application's own fix for the print risks of this object, as the
+// link of the slicer's warning asks for it.
+void      show_ai_print_risk_card(wxWindow* panel, const std::string& object_id);
 void      update_ai_print_assistant_theme(wxWindow* panel);
 } // namespace Slic3r::GUI

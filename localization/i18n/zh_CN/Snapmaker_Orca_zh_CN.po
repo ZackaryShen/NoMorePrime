@@ -16070,8 +16070,8 @@ msgid "The assistant wants to switch from **%s** to **%s**."
 msgstr "助手希望从 **%s** 切换到 **%s**。"
 
 #, c-format
-msgid "Edits will change the shared preset \"%s\" and every object that uses it. You will not be asked again for this preset in this chat; each change still shows in the preview before you apply it."
-msgstr "修改将更改共享预设“%s”以及所有使用它的对象。在本次对话中不会再就此预设询问；每项更改在应用前仍会显示在预览中。"
+msgid "Edits will change the shared preset \"%s\" and every object that uses it. You can review each change in the preview before you apply it."
+msgstr "更改将影响共享预设“%s”及所有使用该预设的对象。您可以在应用前通过预览查看每项更改。"
 
 #, c-format
 msgid "Switch to %s"
@@ -16508,3 +16508,1583 @@ msgstr "分步说明"
 
 msgid "Shown in the window."
 msgstr "已在窗口中标出。"
+
+#, c-format
+msgid "The assistant stopped after asking the model %d times for this message, the most one message may take, so that a model going round in circles cannot run up costs."
+msgstr "助手已为这条消息向模型请求 %d 次，达到单条消息的上限，因此暂停，以免模型陷入循环而不断产生费用。"
+
+msgid "Its changes so far are in the preview: Apply changes keeps them and Dismiss removes them."
+msgstr "到目前为止的更改都在预览中：“应用更改”会保留它们，“放弃”会移除它们。"
+
+msgid "The assistant paused"
+msgstr "助手已暂停"
+
+msgid "Continue"
+msgstr "继续"
+
+msgid "Continue lets the assistant carry on where it stopped."
+msgstr "点“继续”，助手会从暂停处接着做。"
+
+msgid "Edited a model's code"
+msgstr "修改了模型代码"
+
+msgid "Drag to make the assistant wider or narrower"
+msgstr "拖动可调整助手面板的宽度"
+
+#, c-format
+msgid "Generating part %d of %d... %ds"
+msgstr "正在生成第 %d 个零件（共 %d 个）... %d 秒"
+
+msgid "Checking printability..."
+msgstr "正在检查可打印性..."
+
+msgid "Printability check: prints without supports."
+msgstr "可打印性检查：无需支撑即可打印。"
+
+msgid "Printability check: needs supports as it is designed."
+msgstr "可打印性检查：按当前设计需要支撑。"
+
+#, c-format
+msgid "Printability check: %d of %d parts need supports as they are designed."
+msgstr "可打印性检查：有 %d 个零件（共 %d 个）按当前设计需要支撑。"
+
+msgid "The slicer laid it another way up than it was drawn, because it prints better so."
+msgstr "切片软件把它换了一个朝向摆放，与绘制时不同，因为这样更容易打印。"
+
+#, c-format
+msgid "%d parts"
+msgstr "%d 个零件"
+
+msgid "removed"
+msgstr "已移除"
+
+msgid "unchanged"
+msgstr "未改动"
+
+msgid "laid another way up"
+msgstr "已换朝向摆放"
+
+msgid "Each part is an object of its own on the plate, lying the way it prints. Ask for changes and the assistant rebuilds the design."
+msgstr "每个零件都是盘上一个独立的对象，按打印时的朝向摆放。需要修改时告诉助手，它会重新生成这个设计。"
+
+msgid "Toolpath conflict"
+msgstr "打印路径冲突"
+
+#, c-format
+msgid "The paths for %s and %s overlap at %.2f mm. Check this height in Preview, move them farther apart and slice again before printing."
+msgstr "%s 和 %s 的打印路径在 %.2f mm 高度处重叠。请在预览中检查该高度，拉开两者的距离并重新切片后再打印。"
+
+msgid "Supports kept out of cavities"
+msgstr "封闭空腔内不加支撑"
+
+#, c-format
+msgid "%s has a closed cavity. A support blocker keeps supports out of it, because supports inside could not be taken out."
+msgstr "%s 有一个封闭空腔。已用支撑屏蔽阻止在其中生成支撑，因为里面的支撑无法取出。"
+
+#, c-format
+msgid "%s has %d closed cavities. Support blockers keep supports out of them, because supports inside could not be taken out."
+msgstr "%s 有 %d 个封闭空腔。已用支撑屏蔽阻止在其中生成支撑，因为里面的支撑无法取出。"
+
+msgid "The fix for this warning is shown when the assistant has finished."
+msgstr "助手完成当前工作后，会显示这条警告的修复方案。"
+
+msgid "Before you print"
+msgstr "打印之前"
+
+msgid "Nothing is left to fix for this object."
+msgstr "这个对象已经没有需要修复的问题。"
+
+msgid "The slicer checked this object against fixed rules, the same every time. Tick what to fix: it is shown as a preview first, which you can still dismiss."
+msgstr "切片软件按固定规则检查了这个对象，每次结果都相同。勾选要修复的项目：修复会先以预览显示，你仍然可以放弃。"
+
+msgid "Turn supports on for this object"
+msgstr "为这个对象开启支撑"
+
+msgid "Areas of it start in mid-air: without supports they fall."
+msgstr "它有些区域是悬空起始的：没有支撑就会掉落。"
+
+msgid "Overhangs are steeper than the profile's support angle: without supports they sag."
+msgstr "悬垂超过了配置中的支撑角度：没有支撑就会下垂。"
+
+msgid "Bridges are longer than 10 mm: without supports they droop."
+msgstr "桥接长度超过 10 mm：没有支撑就会下坠。"
+
+msgid "Keep supports out of closed cavities"
+msgstr "不在封闭空腔内生成支撑"
+
+msgid "Supports are on and would grow inside a closed cavity, where they cannot be taken out. A support blocker in the cavity prevents that."
+msgstr "支撑已开启，会在封闭空腔内生成，而那里的支撑无法取出。在空腔中放一个支撑屏蔽可以避免这种情况。"
+
+msgid "Show on the model"
+msgstr "在模型上显示"
+
+msgid "There is no automatic fix for this: turn the object, cut it or make it smaller."
+msgstr "这个问题没有自动修复：请旋转、切割或缩小对象。"
+
+msgid "Not now"
+msgstr "暂不处理"
+
+msgid "Left as it is. The warning stays away while the object stays as it is."
+msgstr "保持原样。只要对象不变，这条警告就不会再出现。"
+
+msgid "The object changed since this card was made, so nothing was done. The slicer is checking it again."
+msgstr "这张卡片生成之后对象已经改变，因此没有执行任何操作。切片软件正在重新检查。"
+
+msgid "This is taken care of already."
+msgstr "这个问题已经处理好了。"
+
+#, boost-format
+msgid "Supports are turned on for %1%, because parts of it would otherwise print in the air."
+msgstr "已为 %1% 开启支撑，否则它有些部分会悬空打印。"
+
+msgid "The slicer's fixed rules found places that cannot print without supports."
+msgstr "切片软件的固定规则发现了没有支撑就无法打印的位置。"
+
+msgid "Done, as a preview. Apply keeps it; Dismiss removes it."
+msgstr "已完成，目前是预览。“应用更改”会保留，“放弃”会移除。"
+
+msgid "No longer needed."
+msgstr "已不再需要。"
+
+#, boost-format
+msgid "%1% is %2% mm tall, more than the %3% mm this printer can print."
+msgstr "%1% 高 %2% mm，超过了这台打印机可打印的 %3% mm。"
+
+#, boost-format
+msgid "%1% is %2% mm tall, close to the %3% mm this printer can print. Tall prints wobble and come loose from the plate more easily. Check that the space below the bed is clear and the first layer sticks well."
+msgstr "%1% 高 %2% mm，接近这台打印机可打印的 %3% mm。高的打印件更容易晃动并从打印板上脱落。请检查热床下方有无杂物，并确认首层粘附牢固。"
+
+#, boost-format
+msgid "%1% has areas that start in mid-air, and supports are off."
+msgstr "%1% 有悬空起始的区域，而支撑未开启。"
+
+#, boost-format
+msgid "%1% has overhangs too steep to print in the air, and supports are off."
+msgstr "%1% 有过陡而无法悬空打印的悬垂，而支撑未开启。"
+
+#, boost-format
+msgid "%1% has bridges too long to print in the air, and supports are off."
+msgstr "%1% 有过长而无法悬空打印的桥接，而支撑未开启。"
+
+#, boost-format
+msgid "Supports would grow inside a closed cavity of %1%, where they cannot be taken out."
+msgstr "支撑会在 %1% 的封闭空腔内生成，而那里的支撑无法取出。"
+
+msgid "Fix it"
+msgstr "修复"
+
+#, c-format
+msgid "%d ledges are narrow enough to rest on the layer below and are not counted."
+msgstr "%d 处台阶很窄，可以搭在下一层上，未计入。"
+
+msgid "Round horizontal holes can sag at the top. For a new design, consider a teardrop roof if the fit allows."
+msgstr "水平圆孔的顶部可能下垂。设计新模型时，如果配合要求允许，可以将孔的顶部设计成水滴形。"
+
+msgid "Working on the mesh..."
+msgstr "正在处理网格..."
+
+#, c-format
+msgid "Working on the mesh... %ds"
+msgstr "正在处理网格... %d 秒"
+
+msgid "Apply or dismiss the live preview before changing the provider or model."
+msgstr "请先应用或放弃实时预览，再更改服务商或模型。"
+
+msgid "The credential store was updated, but the assistant settings could not be saved."
+msgstr "凭据存储已更新，但无法保存助手设置。"
+
+msgid "The shared preset changed. The edit scope stayed the same."
+msgstr "共享预设已更改，编辑范围保持不变。"
+
+msgid "Use automatic supports for this object"
+msgstr "为此对象使用自动支撑"
+
+msgid "Manual mode has no support enforcers. Confirm to use automatic supports, or choose Not now and paint supports manually."
+msgstr "手动模式下没有指定支撑区域。点击“确定”使用自动支撑，或选择“暂不处理”并手动涂抹支撑。"
+
+msgid "Manual mode has no support enforcers."
+msgstr "手动模式下没有指定支撑区域。"
+
+msgid "%1% needs supports. Manual mode has no support enforcers."
+msgstr "%1% 需要支撑。手动模式下没有指定支撑区域。"
+
+msgid "Send generated design views to this model (requires image support)"
+msgstr "向此模型发送生成的设计视图（模型需支持图像输入）"
+
+msgid "Design components"
+msgstr "设计组件"
+
+msgid "Reference designs"
+msgstr "参考设计"
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "The model used its reply budget on reasoning. This request ran no tools. Retrying once with reasoning enabled and a larger reply budget."
+msgstr "模型将本次回复的全部额度用于推理，未运行任何工具。将保留推理并提高回复额度，重试一次。"
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "Some design checks remain unverified. Review the model before printing."
+msgstr "部分设计检查尚未验证。请在打印前检查模型。"
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "Reply limit reached"
+msgstr "已达到回复上限"
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "The design could not be verified. See the failed check in Activity."
+msgstr "无法验证该设计。请在活动记录中查看未通过的检查。"
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "Check internal dimensions and fit before printing."
+msgstr "打印前请检查内部尺寸和配合情况。"
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+#, c-format
+msgid "Assuming a centered lid, the smallest sampled gap is %.2f mm. Requested gap per side is %.2f mm."
+msgstr "若盖子居中，采样到的最小间隙为 %.2f 毫米。要求的单侧间隙为 %.2f 毫米。"
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "Could not measure the seated lid. Check the fit in the assembled position."
+msgstr "无法测量盖子就位时的间隙。请在装配位置检查配合情况。"
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "Check the through openings. Their dimensions could not be verified."
+msgstr "无法验证贯通开口的尺寸。请检查这些开口。"
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "Enable MCP"
+msgstr "启用 MCP"
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "Disable MCP"
+msgstr "停用 MCP"
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "Finish the pending assistant work or start a new chat before enabling MCP."
+msgstr "请先完成助手中待处理的操作或开始新对话，再启用 MCP。"
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "Allow one local agent running under your Windows account to read the open plate, model code, settings and G-code, generate models, preview changes and start slicing? The agent may send data to its provider. Enable only for a trusted agent. Hiding the assistant ends access."
+msgstr "是否允许在当前 Windows 账户下运行的一个本地智能体读取当前打印盘、模型代码、设置和 G-code，生成模型、预览更改并开始切片？智能体可能会将数据发送给其服务提供商。请仅为信任的智能体启用此功能。隐藏助手即终止访问。"
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "Could not start MCP. Check whether another slicer window has MCP enabled."
+msgstr "无法启动 MCP。请检查其他切片软件窗口是否已启用 MCP。"
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "Local agent (MCP)"
+msgstr "本地智能体 (MCP)"
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "MCP enabled. Waiting for a local agent."
+msgstr "MCP 已启用。正在等待本地智能体连接。"
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "MCP disabled"
+msgstr "MCP 已停用"
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "MCP connected"
+msgstr "MCP 已连接"
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "Repaired the design draft"
+msgstr "已修复设计草稿"
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "Allow edits to this shared preset?"
+msgstr "允许编辑此共享预设吗？"
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "The active preset has changed since the last confirmation."
+msgstr "当前预设在上次确认后已更改。"
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "Allow edits"
+msgstr "允许编辑"
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "Decline"
+msgstr "拒绝"
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "The assistant settings could not be saved."
+msgstr "无法保存助手设置。"
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "The selected provider is unavailable. Choose a provider in Assistant settings."
+msgstr "所选服务商不可用。请在助手设置中重新选择服务商。"
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "The local agent can keep working while settings are open. Disabling MCP ends access without undoing completed changes."
+msgstr "设置窗口打开时，本地智能体仍可继续工作。停用 MCP 会终止访问，已完成的更改会保留。"
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "Add provider"
+msgstr "添加服务商"
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "Provider name"
+msgstr "服务商名称"
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "OpenAI-compatible base URL or full Chat Completions URL"
+msgstr "兼容 OpenAI 的基础 URL 或完整的 Chat Completions URL"
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "Model ID"
+msgstr "模型 ID"
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "No API key needed"
+msgstr "无需 API 密钥"
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "Enabling MCP closes settings without saving provider changes."
+msgstr "启用 MCP 将关闭设置窗口，您对服务商设置的更改不会保存。"
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "Optional for local servers"
+msgstr "使用本地服务器时可留空"
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "Endpoint changed. Re-enter the key if required."
+msgstr "端点已更改。如需密钥，请重新输入。"
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "New provider"
+msgstr "新服务商"
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "Remove this provider and its saved API key when you save settings?"
+msgstr "保存设置时，是否移除此服务商并删除已保存的 API 密钥？"
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "Remove provider"
+msgstr "移除服务商"
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "Use an Alibaba Cloud Model Studio API key for Beijing."
+msgstr "请使用阿里云百炼北京地域的 API 密钥。"
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "Use a Moonshot AI API key for mainland China."
+msgstr "请使用月之暗面中国大陆平台的 API 密钥。"
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "Check the API key in Settings."
+msgstr "请在设置中检查 API 密钥。"
+
+#: src/slic3r/GUI/AIMcpSetup.hpp
+msgid "Merge these rules into [mcp_servers.snapmaker-orca] in config.toml. Keep stricter rules in place."
+msgstr "将这些规则合并到 config.toml 中的 [mcp_servers.snapmaker-orca] 配置表。请保留更严格的规则。"
+
+#: src/slic3r/GUI/AIMcpSetup.hpp
+msgid "Add these entries to permissions.ask in ~/.claude/settings.json. Keep your existing rules."
+msgstr "将这些条目添加到 ~/.claude/settings.json 的 permissions.ask 列表中。请保留现有规则。"
+
+#: src/slic3r/GUI/AIMcpSetup.hpp
+msgid "Merge the server and permissions into your Codex config.toml. Keep stricter rules in place."
+msgstr "将服务器和权限配置合并到 Codex 的 config.toml 文件中。请保留更严格的规则。"
+
+#: src/slic3r/GUI/AIMcpSetup.hpp
+msgid "Merge the server into your private Claude Code mcpServers. Copy permissions separately."
+msgstr "将服务器条目合并到 Claude Code 个人配置中的 mcpServers 对象。请单独复制权限配置。"
+
+#: src/slic3r/GUI/AIMcpSetup.hpp
+msgid "Show recommended permissions"
+msgstr "显示推荐的权限配置"
+
+#: src/slic3r/GUI/AIMcpSetup.hpp
+msgid "Copy permissions"
+msgstr "复制权限配置"
+
+#: src/slic3r/GUI/AIMcpSetup.hpp
+msgid "Recommended permissions"
+msgstr "推荐的权限配置"
+
+#: src/slic3r/GUI/AIMcpSetup.hpp
+msgid "These rules request approval for sensitive actions. Your client's settings and mode affect when it asks."
+msgstr "这些规则要求客户端在执行敏感操作前请求批准。提示时机取决于客户端的设置和模式。"
+
+#: src/slic3r/GUI/AIMcpSetup.hpp
+msgid "Permissions copied. Merge them with your existing rules and reload the client."
+msgstr "已复制权限配置。请将其与现有规则合并，然后重新加载客户端。"
+
+#: src/slic3r/GUI/AIMcpSetup.hpp
+msgid "The installer registers the server only. You can review and merge the recommended permissions afterward."
+msgstr "安装程序仅注册服务器。之后，您可以查看并合并推荐的权限配置。"
+
+#: src/slic3r/GUI/AIMcpSetup.hpp
+msgid "Server registered. Review and merge these rules. Reload the client and enable MCP in Assistant settings."
+msgstr "服务器已注册。请查看并合并这些规则，重新加载客户端，并在助手设置中启用 MCP。"
+
+#: src/slic3r/GUI/AIMcpSetup.hpp
+msgid "Merge this server into mcp.servers in opencode.json."
+msgstr "将此服务器条目合并到 opencode.json 中的 mcp.servers 对象。"
+
+#: src/slic3r/GUI/AIMcpSetup.hpp
+msgid "Merge this server into mcp in opencode.json."
+msgstr "将此服务器条目合并到 opencode.json 中的 mcp 对象。"
+
+#: src/slic3r/GUI/AIMcpSetup.hpp
+msgid "Add this plugin entry to the DeepSeek Harness YAML configuration."
+msgstr "将此插件条目添加到 DeepSeek Harness 的 YAML 配置中。"
+
+#: src/slic3r/GUI/AIMcpSetup.hpp
+msgid "Merge this server into servers in your VS Code user mcp.json."
+msgstr "将此服务器条目合并到 VS Code 用户配置文件 mcp.json 中的 servers 对象。"
+
+#: src/slic3r/GUI/AIMcpSetup.hpp
+msgid "Merge this entry into your client's mcpServers object."
+msgstr "将此条目合并到客户端配置中的 mcpServers 对象。"
+
+#: src/slic3r/GUI/AIMcpSetup.hpp
+msgid "HTTP is no longer enabled. Reopen setup after enabling HTTP."
+msgstr "HTTP 已停用。请启用 HTTP 后重新打开此设置窗口。"
+
+#: src/slic3r/GUI/AIMcpSetup.hpp
+msgid "The MCP installation is incomplete. Check snapmaker-orca-mcp.exe and tools.json beside the slicer executable."
+msgstr "MCP 安装不完整。请检查切片软件主程序所在目录中的 snapmaker-orca-mcp.exe 和 tools.json。"
+
+#: src/slic3r/GUI/AIMcpSetup.hpp
+msgid "Treat copied HTTP settings as a secret. They grant access while HTTP is enabled."
+msgstr "请妥善保管复制的 HTTP 配置。启用 HTTP 期间，持有此配置的人均可访问切片软件。"
+
+#: src/slic3r/GUI/AIMcpSetup.hpp
+msgid "Enable MCP in Assistant settings to grant access. Automatic startup still requires your approval."
+msgstr "请在助手设置中启用 MCP 以授权访问。即使切片软件自动启动，仍须您批准访问。"
+
+#: src/slic3r/GUI/AIMcpSetup.hpp
+msgid "Copy the configuration including its access token to the clipboard?"
+msgstr "是否将配置和访问令牌一起复制到剪贴板？"
+
+#: src/slic3r/GUI/AIMcpSetup.hpp
+msgid "Copy HTTP configuration"
+msgstr "复制 HTTP 配置"
+
+#: src/slic3r/GUI/AIMcpSetup.hpp
+msgid "Could not copy to the clipboard. Try again."
+msgstr "无法复制到剪贴板。请重试。"
+
+#: src/slic3r/GUI/AIMcpSetup.hpp
+msgid "Copied with the access token. Keep it private and clear the clipboard after use."
+msgstr "已复制配置和访问令牌。请勿泄露令牌，用完后请清空剪贴板。"
+
+#: src/slic3r/GUI/AIMcpSetup.hpp
+msgid "Configuration copied. Merge it with your existing settings and reload the client."
+msgstr "已复制配置。请将其合并到现有设置中，然后重新加载客户端。"
+
+#: src/slic3r/GUI/AIMcpSetup.hpp
+msgid "Registering the server with the client…"
+msgstr "正在向客户端注册服务器…"
+
+#: src/slic3r/GUI/AIMcpSetup.hpp
+msgid "Checking existing Codex registrations…"
+msgstr "正在检查 Codex 中已注册的服务器…"
+
+#: src/slic3r/GUI/AIMcpSetup.hpp
+msgid "Codex already has a snapmaker-orca entry. To change its path or launch options, use Copy configuration, update that entry and restart Codex."
+msgstr "Codex 中已有 snapmaker-orca 条目。如需更改路径或启动选项，请使用“复制配置”更新此条目，然后重启 Codex。"
+
+#: src/slic3r/GUI/AIMcpSetup.hpp
+msgid "Could not verify the Codex server list. No changes were made. Use Copy configuration."
+msgstr "无法核实 Codex 服务器列表。未做任何更改。请使用“复制配置”。"
+
+#: src/slic3r/GUI/AIMcpSetup.hpp
+msgid "Registration failed. Use Copy configuration to add or update the snapmaker-orca entry, then restart the client."
+msgstr "注册失败。请使用“复制配置”添加或更新 snapmaker-orca 条目，然后重启客户端。"
+
+#: src/slic3r/GUI/AIMcpSetup.hpp
+msgid "Could not start the client CLI. Check its installation or use Copy configuration."
+msgstr "无法启动客户端命令行工具。请检查安装情况，或使用“复制配置”。"
+
+#: src/slic3r/GUI/AIMcpSetup.hpp
+msgid "The client executable was not found on PATH. Install its CLI or use Copy configuration."
+msgstr "在 PATH 中未找到客户端可执行文件。请安装其命令行工具，或使用“复制配置”。"
+
+#: src/slic3r/GUI/AIMcpSetup.hpp
+msgid "Register snapmaker-orca for your user account across projects? Only proceed if you trust this client executable."
+msgstr "是否为当前用户的所有项目注册 snapmaker-orca？请仅在信任此客户端可执行文件时继续。"
+
+#: src/slic3r/GUI/AIMcpSetup.hpp
+msgid "Install MCP server"
+msgstr "安装 MCP 服务器"
+
+#: src/slic3r/GUI/AIMcpSetup.hpp
+msgid "Set up MCP"
+msgstr "配置 MCP"
+
+#: src/slic3r/GUI/AIMcpSetup.hpp
+msgid "Client"
+msgstr "客户端"
+
+#: src/slic3r/GUI/AIMcpSetup.hpp
+msgid "Generic JSON"
+msgstr "通用 JSON"
+
+#: src/slic3r/GUI/AIMcpSetup.hpp
+msgid "Transport"
+msgstr "传输方式"
+
+#: src/slic3r/GUI/AIMcpSetup.hpp
+msgid "Local process (stdio)"
+msgstr "本地进程 (stdio)"
+
+#: src/slic3r/GUI/AIMcpSetup.hpp
+msgid "Start the slicer on the first tool call"
+msgstr "首次调用工具时启动切片软件"
+
+#: src/slic3r/GUI/AIMcpSetup.hpp
+msgid "Client configuration"
+msgstr "客户端配置"
+
+#: src/slic3r/GUI/AIMcpSetup.hpp
+msgid "Copy configuration"
+msgstr "复制配置"
+
+#: src/slic3r/GUI/AIMcpSetup.hpp
+msgid "Install for this user…"
+msgstr "为当前用户安装…"
+
+#: src/slic3r/GUI/AIMcpSetup.hpp
+msgid "Reset HTTP token"
+msgstr "重置 HTTP 令牌"
+
+#: src/slic3r/GUI/AIMcpSetup.hpp
+msgid "Reset the HTTP token and end this session? All HTTP clients will need a new configuration."
+msgstr "是否重置 HTTP 令牌并结束本次会话？所有 HTTP 客户端都需要重新配置。"
+
+#: src/slic3r/GUI/AIMcpSetup.hpp
+msgid "Assistant skill (optional)"
+msgstr "助手技能（可选）"
+
+#: src/slic3r/GUI/AIMcpSetup.hpp
+msgid "Add the snapmaker-orca folder to your client's skills directory or share its SKILL.md path with the agent."
+msgstr "将 snapmaker-orca 文件夹添加到客户端的技能目录，或将其中 SKILL.md 文件的路径提供给智能体。"
+
+#: src/slic3r/GUI/AIMcpSetup.hpp
+msgid "The bundled snapmaker-orca skill is missing."
+msgstr "缺少随软件提供的 snapmaker-orca 技能。"
+
+#: src/slic3r/GUI/AIMcpSetup.hpp
+msgid "Open skill folder"
+msgstr "打开技能文件夹"
+
+#: src/slic3r/GUI/AIMcpSetup.hpp
+msgid "Copy skill path"
+msgstr "复制技能路径"
+
+#: src/slic3r/GUI/AIMcpSetup.hpp
+msgid "Could not open the skill folder. Try Copy skill path."
+msgstr "无法打开技能文件夹。请尝试“复制技能路径”。"
+
+#: src/slic3r/GUI/AIMcpSetup.hpp
+msgid "Skill path copied."
+msgstr "已复制技能路径。"
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "An agent started the slicer. Allow the next local agent under your Windows account to read the project and G-code, preview changes, generate models and slice? It may send data to its provider. Hide the assistant to disconnect."
+msgstr "智能体已启动切片软件。是否允许当前 Windows 账户下下一个连接的本地智能体读取项目和 G-code、预览更改、生成模型并切片？智能体可能向其服务商发送数据。隐藏助手即可断开连接。"
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "The agent request expired. Enable MCP in settings to reconnect."
+msgstr "智能体请求已过期。请在设置中启用 MCP 以重新连接。"
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "HTTP token removed. Enable HTTP again and update your clients."
+msgstr "已移除 HTTP 令牌。请重新启用 HTTP 并更新客户端配置。"
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "MCP is off. Could not clear the HTTP token from system credentials."
+msgstr "MCP 已关闭，但无法从系统凭据中删除 HTTP 令牌。"
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "Local HTTP"
+msgstr "本地 HTTP"
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "Use authenticated HTTP on this computer instead of the default stdio connection."
+msgstr "使用本机经过身份验证的 HTTP 连接，代替默认的 stdio 连接。"
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "Use a free loopback port. A new port requires updating your HTTP client."
+msgstr "请使用空闲的本机回环端口。更换端口后，请更新 HTTP 客户端配置。"
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "Port"
+msgstr "端口"
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "Local HTTP grants access to clients with your saved token until you disable MCP. Keep the token private."
+msgstr "启用本地 HTTP 后，持有已保存令牌的客户端可访问切片软件，直到您关闭 MCP。请妥善保管令牌。"
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "Could not start local HTTP. Check the MCP executable and the system credential store."
+msgstr "无法启动本地 HTTP。请检查 MCP 可执行文件和系统凭据存储。"
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "Starting local HTTP..."
+msgstr "正在启动本地 HTTP…"
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "Local HTTP stopped. Check the MCP adapter or choose another port."
+msgstr "本地 HTTP 已停止。请检查 MCP 适配器或选择其他端口。"
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "HTTP enabled. Open settings to copy the agent configuration."
+msgstr "HTTP 已启用。打开设置即可复制智能体配置。"
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "Share a rendered image of the current build plate with the local agent?"
+msgstr "是否与本地智能体共享当前打印盘的渲染图？"
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "Allow this local agent to run the following native action outside the assistant preview?"
+msgstr "是否允许本地智能体在助手预览之外执行以下原生操作？"
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "Build plate"
+msgstr "打印盘"
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "Show a local rendering of this plate? No image will be sent to the AI provider."
+msgstr "是否在本地显示此打印盘的渲染图？不会将图像发送给 AI 服务商。"
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "Allow the assistant to perform this action outside the preview? Dismiss will not undo it."
+msgstr "是否允许助手在预览之外执行此操作？点击“放弃”无法撤销此操作。"
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Tool permissions"
+msgstr "工具权限"
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "Permissions cannot be changed while an operation is in progress."
+msgstr "操作进行期间无法更改权限。"
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Read-only"
+msgstr "只读模式"
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Search tools"
+msgstr "搜索工具"
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Search by tool ID or description"
+msgstr "按工具 ID 或描述搜索"
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Filter tools"
+msgstr "筛选工具"
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "All tools"
+msgstr "全部工具"
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Custom rules"
+msgstr "自定义规则"
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Tool description"
+msgstr "工具描述"
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Tool ID"
+msgstr "工具 ID"
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Rule"
+msgstr "规则"
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Rule for selected tool"
+msgstr "所选工具的规则"
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Use default"
+msgstr "使用默认规则"
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Block"
+msgstr "禁止"
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Automatic"
+msgstr "自动执行"
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Blocked"
+msgstr "已禁止"
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Blocked by mode"
+msgstr "当前模式禁止"
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Check target"
+msgstr "检查目标工具权限"
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Read access"
+msgstr "可读取"
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Ask first"
+msgstr "先询问"
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "No matching tools"
+msgstr "没有匹配的工具"
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Blocked tools"
+msgstr "已禁止的工具"
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Select a tool"
+msgstr "请选择工具"
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Related tool blocked"
+msgstr "关联工具已禁止"
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Read objects and print settings"
+msgstr "读取对象和打印设置"
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Find print settings"
+msgstr "查找打印设置"
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Inspect the current slice"
+msgstr "查看当前切片结果"
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Slice the active plate"
+msgstr "切片当前打印盘"
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Search the printing knowledge base"
+msgstr "搜索打印知识库"
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Read part of the current G-code"
+msgstr "读取部分当前 G-code"
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Preview setting changes"
+msgstr "预览设置更改"
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Ask you to choose an option"
+msgstr "请您选择一个选项"
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Show steps in the slicer"
+msgstr "在切片软件中演示步骤"
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Ask to switch the editing scope"
+msgstr "请求切换编辑范围"
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Inspect models, parts and instances"
+msgstr "查看模型、零件和实例"
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "List available model operations"
+msgstr "列出可用的模型操作"
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Preview model or color changes"
+msgstr "预览模型或颜色更改"
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Search local design examples"
+msgstr "搜索本地设计示例"
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Find reusable design components"
+msgstr "查找可复用的设计组件"
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Build a model from OpenSCAD code"
+msgstr "根据 OpenSCAD 代码生成模型"
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Correct a rejected design"
+msgstr "修正未通过检查的设计"
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Edit a generated model's code"
+msgstr "编辑生成模型的代码"
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Read a generated model's code"
+msgstr "读取生成模型的代码"
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Inspect printable features"
+msgstr "检查模型的打印特征"
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Check preview and draft status"
+msgstr "查看预览和草稿状态"
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Discard a rejected design draft"
+msgstr "丢弃未通过检查的设计草稿"
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Search tools and model operations"
+msgstr "搜索工具和模型操作"
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Inspect a tool's parameters"
+msgstr "查看工具参数"
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Call another tool by name"
+msgstr "按名称调用其他工具"
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "List actions for the selection"
+msgstr "列出选中项可用的操作"
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Run an action on the selection"
+msgstr "对选中项执行操作"
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Check workspace and preset status"
+msgstr "查看工作区和预设状态"
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Wait for the workspace to be ready"
+msgstr "等待工作区就绪"
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Read public interface preferences"
+msgstr "读取公开的界面偏好设置"
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Switch simple or advanced settings"
+msgstr "切换简单或高级设置模式"
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Open preferences or preset export"
+msgstr "打开偏好设置或预设导出窗口"
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Switch the process preset"
+msgstr "切换工艺预设"
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Save a process or filament preset"
+msgstr "保存工艺或耗材预设"
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Open the preset import dialog"
+msgstr "打开预设导入窗口"
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Open the preset export dialog"
+msgstr "打开预设导出窗口"
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Add a physical filament slot"
+msgstr "添加实体耗材槽位"
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Remove a physical filament slot"
+msgstr "移除实体耗材槽位"
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "List plates and their status"
+msgstr "列出打印盘及其状态"
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Read build plate settings"
+msgstr "读取打印盘设置"
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Slice and check the active plate"
+msgstr "切片并检查当前打印盘"
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Read slice estimates and warnings"
+msgstr "读取切片估算和警告"
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Read project settings"
+msgstr "读取项目设置"
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Open build plate settings"
+msgstr "打开打印盘设置"
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Change startup tips or splash screen"
+msgstr "更改启动提示或启动画面"
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Preview centering an instance"
+msgstr "预览将实例居中"
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Merge selected objects as parts"
+msgstr "将选中的对象合并为零件"
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Toggle an object's printability"
+msgstr "切换对象的可打印状态"
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Replace a part from an STL file"
+msgstr "用 STL 文件替换零件"
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Reload the selection from disk"
+msgstr "从磁盘重新加载选中项"
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Select objects, instances or parts"
+msgstr "选择对象、实例或零件"
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Switch the active plate"
+msgstr "切换当前打印盘"
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Add and activate a build plate"
+msgstr "添加并切换到新打印盘"
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Copy a plate and its contents"
+msgstr "复制打印盘及其内容"
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Delete a build plate"
+msgstr "删除打印盘"
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Lock or unlock a build plate"
+msgstr "锁定或解锁打印盘"
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Rename a build plate"
+msgstr "重命名打印盘"
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Undo a workspace change"
+msgstr "撤销工作区更改"
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Redo a workspace change"
+msgstr "重做工作区更改"
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Open the project picker"
+msgstr "打开项目选择窗口"
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Import models from files"
+msgstr "从文件导入模型"
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Save the project to a file"
+msgstr "将项目保存为文件"
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Export a model as STL"
+msgstr "将模型导出为 STL"
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Switch tabs or camera direction"
+msgstr "切换选项卡或视角"
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Read the slicer window state"
+msgstr "读取切片软件窗口状态"
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Change the slicer window state"
+msgstr "更改切片软件窗口状态"
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Share an image of the build plate"
+msgstr "共享打印盘图像"
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "List available presets"
+msgstr "列出可用预设"
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "List printers and nozzle sizes"
+msgstr "列出打印机和喷嘴尺寸"
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Browse settings and values"
+msgstr "浏览设置及其值"
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "List setting categories"
+msgstr "列出设置类别"
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Read specific setting values"
+msgstr "读取指定的设置值"
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Preview requested settings"
+msgstr "预览请求的设置"
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "List objects and instances by plate"
+msgstr "按打印盘列出对象和实例"
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "List physical and mixed filaments"
+msgstr "列出实体和混合耗材"
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Preview a filament mix"
+msgstr "预览混合耗材"
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Preview a new basic shape"
+msgstr "预览添加基本形状"
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Preview adding a part"
+msgstr "预览添加零件"
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Preview changing a part's type"
+msgstr "预览更改零件类型"
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Preview text on an object"
+msgstr "预览对象上的文字"
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Preview renaming an object or part"
+msgstr "预览重命名对象或零件"
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Preview deleting an object or part"
+msgstr "预览删除对象或零件"
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Preview placing instances on the bed"
+msgstr "预览将实例放到热床上"
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Preview mirroring a part or instance"
+msgstr "预览镜像零件或实例"
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Preview moving, rotating or scaling"
+msgstr "预览移动、旋转或缩放"
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Preview copies of an object"
+msgstr "预览复制对象"
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Preview restoring uniform layers"
+msgstr "预览恢复统一层高"
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Cut a model or open the Cut tool"
+msgstr "切割模型或打开切割工具"
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Split a model into parts or objects"
+msgstr "将模型拆分为零件或对象"
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Open the painting tool"
+msgstr "打开涂绘工具"
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Open the measurement tool"
+msgstr "打开测量工具"
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Open the mesh simplification tool"
+msgstr "打开网格简化工具"
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Open the mesh Boolean tool"
+msgstr "打开网格布尔运算工具"
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Open the Lay on Face tool"
+msgstr "打开选择底面工具"
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Open the Brim Ears tool"
+msgstr "打开鼠耳工具"
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Start mesh repair"
+msgstr "启动网格修复"
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Separate one object's instances"
+msgstr "分离一个对象的实例"
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Scale an object to the build volume"
+msgstr "将对象缩放至打印范围"
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Automatically orient an object"
+msgstr "自动调整对象朝向"
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Arrange objects or fill the bed"
+msgstr "自动摆放对象或铺满热床"
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Reset rules"
+msgstr "重置规则"
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Approve for me"
+msgstr "代我批准"
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Full access"
+msgstr "完全访问"
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Advanced tool permissions"
+msgstr "高级工具权限"
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Chat permissions"
+msgstr "聊天权限"
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "MCP permissions"
+msgstr "MCP 权限"
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Tool rules"
+msgstr "工具规则"
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Required chat confirmations"
+msgstr "聊天中必须确认的操作"
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Chat"
+msgstr "聊天"
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "MCP"
+msgstr "MCP"
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Block applies to both chat and MCP. Ask first applies only to chat. For MCP, the connected agent handles approvals. Orca will not ask again before individual commands."
+msgstr "“禁止”同时适用于聊天和 MCP。“先询问”仅适用于聊天。MCP 的操作由已连接的智能体负责审批，Orca 不会在执行每条命令前再次询问。"
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Remove all individual tool rules? The chat and MCP modes will stay the same."
+msgstr "是否清除所有单独设置的工具规则？聊天和 MCP 的权限模式将保持不变。"
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Inspect the project without making changes."
+msgstr "只查看项目，不进行更改。"
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Ask before making changes."
+msgstr "进行更改前先征得您的同意。"
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Approve routine changes and ask about higher-risk actions."
+msgstr "自动批准常规更改，执行风险较高的操作前先询问。"
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Skip routine prompts for one session. Required checks stay on."
+msgstr "仅本次会话跳过常规提示，仍保留必要的检查。"
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Interactive"
+msgstr "需要您操作"
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Always ask"
+msgstr "始终询问"
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Depends on action"
+msgstr "视具体操作而定"
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "Inspect and explain without changing the project"
+msgstr "仅查看和说明，不更改项目"
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "Ask before changes"
+msgstr "更改前先询问"
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "Allow routine edits and ask before consequential changes"
+msgstr "允许常规编辑，进行影响较大的更改前先询问"
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "Run permitted actions without routine prompts for this session"
+msgstr "本次会话中执行已允许的操作时跳过常规提示"
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "Advanced tool permissions…"
+msgstr "高级工具权限…"
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "Full access can delete objects, change shared settings and run workspace actions without asking. Your blocked tools and mandatory confirmations still apply."
+msgstr "完全访问模式允许直接删除对象、更改共享设置并执行工作区操作，无需事先询问。已禁止的工具和必须确认的操作仍受限制。"
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "Chat access ends when you start a new chat or hide the assistant."
+msgstr "开始新聊天或隐藏助手后，聊天的完全访问权限将失效。"
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "MCP access applies to the next connection and ends on disconnect."
+msgstr "MCP 的完全访问权限仅适用于下一次连接，断开连接后即失效。"
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "Enable full access?"
+msgstr "是否允许完全访问？"
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "Send a rendered image of the current build plate to the AI provider?"
+msgstr "是否将当前打印盘的渲染图发送给 AI 服务商？"
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "Allow this change to the shared preset?"
+msgstr "是否允许对此共享预设进行更改？"
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "Allow this change to the project?"
+msgstr "是否允许对此项目进行更改？"
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "This will replace an existing generated model."
+msgstr "这将替换之前生成的模型。"
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Agent-managed"
+msgstr "由智能体管理"
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "The connected agent decides when to ask you."
+msgstr "由已连接的智能体决定何时需要您确认。"
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "The connected agent handles approvals. Orca will not ask again before individual commands. The agent can change or delete project content and share project data. Only connect a trusted client."
+msgstr "由已连接的智能体负责审批。Orca 不会在执行每条命令前再次询问。智能体可以更改或删除项目内容，也可以共享项目数据。请仅连接您信任的客户端。"
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "MCP is read-only. An agent can still share project data with its provider."
+msgstr "MCP 处于只读模式。智能体仍可与其服务提供商共享项目数据。"
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "The connected agent handles approvals. Orca will not ask again before individual commands."
+msgstr "由已连接的智能体负责审批。Orca 不会在执行每条命令前再次询问。"
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "MCP only"
+msgstr "仅限 MCP"
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Apply or dismiss the current MCP preview"
+msgstr "应用或放弃当前 MCP 预览"
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "Permissions"
+msgstr "权限"
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "Model connection"
+msgstr "模型连接"
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "Key configured"
+msgstr "已配置密钥"
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "Replace key"
+msgstr "更换密钥"
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "Remove key"
+msgstr "删除密钥"
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "Remove this API key when you save settings?"
+msgstr "保存设置时，是否删除此 API 密钥？"
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "External agents"
+msgstr "外部智能体"
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "MCP is off. Set up your client, then enable MCP to connect to the open project."
+msgstr "MCP 已关闭。请先配置客户端，再启用 MCP 以连接当前项目。"
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "Leave this off to use a local process (stdio)."
+msgstr "不勾选此项时使用本地进程 (stdio)。"
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "Share rendered views with this model"
+msgstr "与此模型共享渲染图"
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "Requires image support. Photos you attach are sent separately."
+msgstr "模型需支持图像输入。手动添加的照片会单独发送。"
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "Data sharing, billing and key storage"
+msgstr "数据共享、计费与密钥存储"
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "Permission changes are saved separately from your model settings."
+msgstr "权限更改与模型设置分开保存。"
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "These actions close settings without saving provider changes."
+msgstr "执行以下操作会关闭设置窗口，且不会保存对服务商配置的更改。"
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+#, c-format
+msgid "Plate %d"
+msgstr "打印盘 %d"
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "No active plate"
+msgstr "当前未选中打印盘"
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "Object selected"
+msgstr "已选中对象"
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "Empty plate"
+msgstr "空打印盘"
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "No single object selected"
+msgstr "未单独选中对象"
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "Sliced"
+msgstr "已切片"
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "Design a planter with drainage holes"
+msgstr "设计一个带排水孔的花盆"
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "Use less filament on this object"
+msgstr "减少此对象的耗材用量"
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "Reduce print time"
+msgstr "缩短打印时间"
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "Explain the slice results"
+msgstr "解读切片结果"
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "Check for overhangs"
+msgstr "检查悬垂区域"
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "Add raised text to this object"
+msgstr "在此对象上添加凸起文字"
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "What would you like to make?"
+msgstr "您想制作什么？"
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "What would you like to change?"
+msgstr "您想调整什么？"
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "Object settings"
+msgstr "对象设置"
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "Settings scope"
+msgstr "设置范围"
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "Attach image"
+msgstr "添加图片"
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "Global changes affect the shared process preset."
+msgstr "全局更改会影响共享工艺预设。"
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "Global changes affect the shared filament preset."
+msgstr "全局更改会影响共享耗材预设。"
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "Full access allows destructive edits in this chat."
+msgstr "完全访问允许在本次聊天中执行破坏性编辑。"
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "Read-only chat can inspect the project but cannot make changes."
+msgstr "只读模式下，助手可以查看项目，但无法进行更改。"
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "Model and provider"
+msgstr "模型和服务商"
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+#, c-format
+msgid "%s via %s"
+msgstr "%s（通过 %s）"
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "Set up in Settings"
+msgstr "请在设置中配置"
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp src/slic3r/GUI/AIChatHistoryDialog.hpp
+msgid "Chat history"
+msgstr "聊天记录"
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "Cancel edit"
+msgstr "取消编辑"
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "Could not save this chat on the device. You can keep chatting, but recent messages may be lost when you leave."
+msgstr "无法将本次聊天保存到本机。您可以继续聊天，但退出后可能会丢失最近的消息。"
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "Images are not saved in history. Attach them again to reuse this prompt."
+msgstr "聊天记录不保存图片。如需再次使用这条消息，请重新添加图片。"
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "Edit message"
+msgstr "编辑消息"
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "Edit this message and send it as a new branch"
+msgstr "编辑这条消息并在新分支中发送"
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "Resend"
+msgstr "重新发送"
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "Resend from here in a new branch using the current project"
+msgstr "从此处创建新分支，使用当前项目重新发送"
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "Apply or dismiss the live preview before switching chats or resending a message."
+msgstr "请先应用或放弃实时预览中的更改，再切换聊天或重新发送消息。"
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "Recent messages could not be saved. Continue anyway?"
+msgstr "无法保存最近的消息。仍要继续吗？"
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "Original images unavailable. Reattach them or edit the message before sending."
+msgstr "原始图片不可用。请重新添加图片或编辑消息后再发送。"
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "Editing a previous message. Sending keeps the original chat and starts a new branch."
+msgstr "正在编辑之前的消息。发送后将保留原聊天并创建新分支。"
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "Discard the unsent draft and open the selected chat?"
+msgstr "是否丢弃未发送的草稿并打开所选聊天？"
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "Chat reopened. The current project is unchanged. Earlier images and actions were not restored."
+msgstr "已重新打开聊天。当前项目未更改。之前的图片和操作未恢复。"
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+#, c-format
+msgid "Send this message and recent chat text to %s using %s? The original chat used %s with %s."
+msgstr "是否将这条消息和最近的聊天文本发送给服务商 %s，使用模型 %s？原聊天使用的服务商为 %s，模型为 %s。"
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "Different model or provider"
+msgstr "模型或服务商已更改"
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "Generated a model and added it to the plate."
+msgstr "已生成模型并添加到打印盘。"
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "The design could not be verified."
+msgstr "无法验证该设计。"
+
+#: src/slic3r/GUI/AIChatHistoryDialog.hpp
+msgid "Image prompt"
+msgstr "图片消息"
+
+#: src/slic3r/GUI/AIChatHistoryDialog.hpp
+msgid "Search chats"
+msgstr "搜索聊天记录"
+
+#: src/slic3r/GUI/AIChatHistoryDialog.hpp
+msgid "Search messages, providers and models"
+msgstr "搜索消息、服务商和模型"
+
+#: src/slic3r/GUI/AIChatHistoryDialog.hpp
+msgid "Text saved locally"
+msgstr "仅在本机保存文本"
+
+#: src/slic3r/GUI/AIChatHistoryDialog.hpp
+msgid "Only chat text is saved on this device. Images and project changes are not restored. Continuing uses the current project and provider."
+msgstr "本机仅保存聊天文本。打开记录不会恢复图片或项目更改。继续聊天时将使用当前项目和服务商。"
+
+#: src/slic3r/GUI/AIChatHistoryDialog.hpp
+msgid "Current chat"
+msgstr "当前聊天"
+
+#: src/slic3r/GUI/AIChatHistoryDialog.hpp
+msgid "No saved chats yet."
+msgstr "暂无已保存的聊天记录。"
+
+#: src/slic3r/GUI/AIChatHistoryDialog.hpp
+msgid "No matching chats."
+msgstr "未找到匹配的聊天记录。"
+
+#: src/slic3r/GUI/AIChatHistoryDialog.hpp
+msgid "Delete the current chat and start a new one? This cannot be undone."
+msgstr "是否删除当前聊天记录并开始新对话？此操作无法撤销。"
+
+#: src/slic3r/GUI/AIChatHistoryDialog.hpp
+msgid "Delete this saved chat? This cannot be undone."
+msgstr "是否删除这条聊天记录？此操作无法撤销。"
+
+#: src/slic3r/GUI/AIChatHistoryDialog.hpp
+msgid "Delete chat"
+msgstr "删除聊天记录"
+
+#: src/slic3r/GUI/AIChatHistoryDialog.hpp
+msgid "Could not delete the saved chat."
+msgstr "无法删除这条聊天记录。"
+
+#: src/slic3r/GUI/AIChatHistoryDialog.hpp
+msgid "Could not load chat history."
+msgstr "无法加载聊天记录。"
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "Finish or cancel the message edit before changing the provider or model."
+msgstr "请先完成或取消消息编辑，再更换服务商或模型。"

@@ -1,0 +1,22 @@
+[
+  {
+    "calls": [
+      { "name": "get_print_context", "arguments": { "object_id": "$object" } },
+      { "name": "propose_settings",
+        "arguments": { "schema_version": 2, "context_id": "$settings", "object_id": "$object", "outcome": "propose_changes",
+          "explanation": "Supports on, before the object was measured: the application refuses this.",
+          "changes": [
+            { "key": "enable_support", "value": true, "why": "The housing looks as if it needs supports.", "basis": "user_request", "reference": "turn supports on", "impact": "medium" }
+          ] } },
+      { "name": "get_model_features", "arguments": { "object_id": "$object" } },
+      { "name": "get_print_context", "arguments": { "object_id": "$object" } },
+      { "name": "propose_settings",
+        "arguments": { "schema_version": 2, "context_id": "$settings", "object_id": "$object", "outcome": "propose_changes",
+          "explanation": "Supports on, now that the object's features have been read. The application blocks the cavity itself.",
+          "changes": [
+            { "key": "enable_support", "value": true, "why": "The measured advice says supports are needed.", "basis": "user_request", "reference": "turn supports on", "impact": "medium" }
+          ] } },
+      { "name": "get_model_context", "arguments": {} }
+    ]
+  }
+]

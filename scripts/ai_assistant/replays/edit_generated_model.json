@@ -1,0 +1,108 @@
+[
+   {
+      "calls" : [
+         {
+            "arguments" : {
+               "code" : "width = 20;\nheight = 10;\ncube([width, width, height]);\n",
+               "name" : "Block",
+               "object_id" : ""
+            },
+            "name" : "generate_model"
+         },
+         {
+            "arguments" : {
+               "edits" : [
+                  {
+                     "new" : "height = 14;",
+                     "old" : "height = 10;"
+                  }
+               ],
+               "object_id" : "$object"
+            },
+            "name" : "edit_model_code"
+         },
+         {
+            "arguments" : {
+               "edits" : [
+                  {
+                     "new" : "d",
+                     "old" : "depth"
+                  }
+               ],
+               "object_id" : "$object"
+            },
+            "name" : "edit_model_code"
+         },
+         {
+            "arguments" : {
+               "edits" : [
+                  {
+                     "new" : "cube([width, width, height]",
+                     "old" : "cube([width, width, height]);"
+                  }
+               ],
+               "object_id" : "$object"
+            },
+            "name" : "edit_model_code"
+         },
+         {
+            "arguments" : {
+               "object_id" : "$object"
+            },
+            "name" : "get_model_source"
+         },
+         {
+            "arguments" : {
+               "object_id" : "$object"
+            },
+            "name" : "get_print_context"
+         },
+         {
+            "arguments" : {
+               "object_id" : "$object",
+               "query" : ""
+            },
+            "name" : "search_settings"
+         },
+         {
+            "arguments" : {
+               "object_id" : "$object",
+               "query" : "machine_start_gcode"
+            },
+            "name" : "search_settings"
+         },
+         {
+            "arguments" : {
+               "changes" : [
+                  {
+                     "basis" : "user_request",
+                     "impact" : "small",
+                     "key" : "wall_loops",
+                     "reference" : "asked for stronger walls",
+                     "value" : "4",
+                     "why" : "One more wall makes the block's sides stiffer."
+                  }
+               ],
+               "context_id" : "$settings",
+               "explanation" : "One more wall for the generated block, to see what a second settings read then returns.",
+               "object_id" : "$object",
+               "outcome" : "propose_changes",
+               "schema_version" : 2
+            },
+            "name" : "propose_settings"
+         },
+         {
+            "arguments" : {
+               "object_id" : "$object"
+            },
+            "name" : "get_print_context"
+         },
+         {
+            "arguments" : {
+               "object_id" : "$object"
+            },
+            "name" : "get_print_context"
+         }
+      ]
+   }
+]

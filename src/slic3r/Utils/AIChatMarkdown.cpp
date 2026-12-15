@@ -31,6 +31,91 @@ std::string escape(View text)
     }
     return out;
 }
+// One character of UTF-8 text and the bytes it takes. A byte that is not UTF-8 passes as a character.
+struct CodePoint
+{
+    char32_t value;
+    size_t   size;
+};
+CodePoint code_point(View text, size_t pos)
+{
+    const auto   lead = static_cast<unsigned char>(text[pos]);
+    const size_t size = lead < 0x80 ? 1 : lead >> 5 == 0x6 ? 2 : lead >> 4 == 0xe ? 3 : lead >> 3 == 0x1e ? 4 : 1;
+    if (size == 1 || pos + size > text.size())
+        return {lead, 1};
+    char32_t value = lead & (0xffu >> (size + 1));
+    for (size_t i = 1; i < size; ++i) {
+        const auto next = static_cast<unsigned char>(text[pos + i]);
+        if ((next & 0xc0) != 0x80)
+            return {lead, 1};
+        value = value << 6 | (next & 0x3f);
+    }
+    return {value, size};
+}
+// Chinese, Japanese and Korean characters and their full-width forms: written without spaces between
+// words, and twice as wide as a letter in a fixed-width font.
+bool wide(char32_t c)
+{
+    return (c >= 0x1100 && c <= 0x115f) || (c >= 0x2e80 && c <= 0xa4cf) || (c >= 0xac00 && c <= 0xd7a3) || (c >= 0xf900 && c <= 0xfaff) ||
+           (c >= 0xfe30 && c <= 0xfe4f) || (c >= 0xff00 && c <= 0xff60) || (c >= 0xffe0 && c <= 0xffe6) || (c >= 0x20000 && c <= 0x3fffd);
+}
+bool one_of(char32_t c, std::u32string_view set) { return set.find(c) != std::u32string_view::npos; }
+// Punctuation that does not begin a line: , . ; : ? ! ) ] } % and the Chinese comma, full stops, closing
+// brackets and quotes, the ellipsis, the dash and the middle dot.
+bool closing(char32_t c)
+{
+    return one_of(c, U",.;:?!)]}%，。、；：？！）］｝】》〉」』〕”’"
+                     U"…—·％");
+}
+// Punctuation that does not end a line: ( [ { $ and the Chinese opening brackets and quotes and the yuan sign.
+bool opening(char32_t c) { return one_of(c, U"([{$（［｛【《〈「『〔“‘￥"); }
+// Characters after which a long key, path or address may be broken.
+bool joint(char32_t c) { return one_of(c, U"_/\\.-:=&?,;|+#@~"); }
+
+// Text without spaces that is this long gets places to break, since it may not fit a line of the chat.
+constexpr size_t LONG_RUN = 24;
+// Text as HTML, with <wbr> wherever a line may break without a space. wxHtml breaks lines at spaces only,
+// so a Chinese sentence or a long setting key would run past the edge of the chat and be cut off there.
+std::string breakable(View text)
+{
+    std::string out;
+    char32_t    before   = 0;     // 0 at the start and after a space
+    bool        long_run = false; // inside letters and digits that go on for LONG_RUN characters or more
+    size_t      since    = 0;     // characters since the last place the line can break
+    for (size_t i = 0; i < text.size();) {
+        const auto [c, size] = code_point(text, i);
+        if (c < 128 && space(char(c))) {
+            out += text[i++];
+            before = 0;
+            continue;
+        }
+        if (wide(c))
+            long_run = false;
+        else if (!before || wide(before)) {
+            size_t length = 0;
+            for (size_t j = i; j < text.size() && length < LONG_RUN;) {
+                const auto next = code_point(text, j);
+                if ((next.value < 128 && space(char(next.value))) || wide(next.value))
+                    break;
+                ++length;
+                j += next.size;
+            }
+            long_run = length >= LONG_RUN;
+        }
+        if (!before)
+            since = 0;
+        else if (!opening(before) && !closing(c) &&
+                 (wide(c) || wide(before) || (long_run && (since >= 16 || (since >= 4 && joint(before)))))) {
+            out += "<wbr>";
+            since = 0;
+        }
+        out += escape(text.substr(i, size));
+        ++since;
+        before = c;
+        i += size;
+    }
+    return out;
+}
 size_t run(View text, size_t pos, char marker)
 {
     size_t end = pos;
@@ -40,36 +125,77 @@ size_t run(View text, size_t pos, char marker)
 }
 bool word(char ch) { return std::isalnum(static_cast<unsigned char>(ch)) || static_cast<unsigned char>(ch) >= 128; }
 
+size_t code_span_end(View text, size_t start, size_t length)
+{
+    const auto marker = text.substr(start, length);
+    size_t     end    = start + length;
+    while ((end = text.find(marker, end)) != View::npos) {
+        const auto count = run(text, end, marker.front());
+        if (count == length)
+            break;
+        end += count;
+    }
+    return end;
+}
+
+// Only the matching closing bracket can start this label's destination.
+// In "[PLA] see [Layer height](...)" the first bracket is ordinary text.
+size_t link_label_end(View text, size_t begin)
+{
+    size_t nested = 0;
+    for (size_t i = begin; i < text.size(); ++i) {
+        if (text[i] == '\\' && i + 1 < text.size())
+            ++i;
+        else if (text[i] == '`') {
+            const auto length = run(text, i, text[i]);
+            const auto end    = code_span_end(text, i, length);
+            i = (end == View::npos ? i : end) + length - 1;
+        } else if (text[i] == '[')
+            ++nested;
+        else if (text[i] == ']') {
+            if (!nested)
+                return i + 1 < text.size() && text[i + 1] == '(' ? i : View::npos;
+            --nested;
+        }
+    }
+    return View::npos;
+}
+
 std::string inline_html(View text, unsigned depth = 0)
 {
     if (depth >= 8)
-        return escape(text);
+        return breakable(text);
+    const bool may_have_links = text.find("](") != View::npos;
     std::string out;
+    // Plain characters are gathered and written together, so that places to break are found across them.
+    std::string plain;
+    auto        flush = [&] {
+        out += breakable(plain);
+        plain.clear();
+    };
     for (size_t i = 0; i < text.size();) {
         if (text[i] == '\\' && i + 1 < text.size() && std::ispunct(static_cast<unsigned char>(text[i + 1]))) {
-            out += escape(text.substr(i + 1, 1));
+            plain += text[i + 1];
             i += 2;
             continue;
         }
         if (text[i] == '`') {
             const auto length = run(text, i, '`');
-            const auto marker = text.substr(i, length);
-            size_t     end    = i + length;
-            while ((end = text.find(marker, end)) != View::npos && run(text, end, '`') != length)
-                end += run(text, end, '`');
+            const auto end    = code_span_end(text, i, length);
             if (end != View::npos) {
                 auto code = text.substr(i + length, end - i - length);
                 if (code.size() > 2 && code.front() == ' ' && code.back() == ' ' && !trim(code).empty())
                     code = code.substr(1, code.size() - 2);
-                out += "<tt>" + escape(code) + "</tt>";
+                flush();
+                out += "<tt>" + breakable(code) + "</tt>";
                 i = end + length;
                 continue;
             }
         }
         const bool image = text[i] == '!' && i + 1 < text.size() && text[i + 1] == '[';
-        if (text[i] == '[' || image) {
+        if (may_have_links && (text[i] == '[' || image)) {
             const size_t begin = i + (image ? 2 : 1);
-            const auto   close = text.find("](", begin);
+            const auto   close = link_label_end(text, begin);
             if (close != View::npos) {
                 size_t end = close + 2, nesting = 1;
                 for (; end < text.size(); ++end) {
@@ -85,12 +211,13 @@ std::string inline_html(View text, unsigned depth = 0)
                 if (end < text.size()) {
                     const auto url   = trim(text.substr(close + 2, end - close - 2));
                     const auto label = inline_html(text.substr(begin, close - begin), depth + 1);
+                    flush();
                     if (image)
                         out += "[Image: " + label + "]";
                     else if (chat_markdown_web_link(url) || chat_markdown_app_link(url))
                         out += "<a href=\"" + escape(url) + "\">" + label + "</a>";
                     else
-                        out += label + " (" + escape(url) + ")";
+                        out += label + " (" + breakable(url) + ")";
                     i = end + 1;
                     continue;
                 }
@@ -110,15 +237,21 @@ std::string inline_html(View text, unsigned depth = 0)
                 if (end != View::npos) {
                     const std::string open  = count == 3 ? "<b><i>" : count == 2 ? "<b>" : "<i>";
                     const std::string close = count == 3 ? "</i></b>" : count == 2 ? "</b>" : "</i>";
+                    flush();
                     out += open + inline_html(text.substr(i + count, end - i - count), depth + 1) + close;
                     i = end + count;
                     continue;
                 }
             }
         }
-        out += text[i] == '\n' ? "<br>" : escape(text.substr(i, 1));
+        if (text[i] == '\n') {
+            flush();
+            out += "<br>";
+        } else
+            plain += text[i];
         ++i;
     }
+    flush();
     return out;
 }
 
@@ -361,16 +494,16 @@ private:
                 ++i;
                 continue;
             }
-            if (column >= std::max(style.code_columns, 16u)) {
+            // A Chinese character is as wide as two letters of the code font.
+            const auto     character = code_point(text, i);
+            const unsigned columns   = text[i] == '\t' ? 4 : wide(character.value) ? 2 : 1;
+            if (column && column + columns > std::max(style.code_columns, 16u)) {
                 out += "<br>";
                 column = 0;
             }
-            size_t end = i + 1;
-            while (end < text.size() && (static_cast<unsigned char>(text[end]) & 0xc0) == 0x80)
-                ++end;
-            out += text[i] == ' ' ? "&nbsp;" : text[i] == '\t' ? "&nbsp;&nbsp;&nbsp;&nbsp;" : escape(text.substr(i, end - i));
-            column += text[i] == '\t' ? 4 : 1;
-            i = end;
+            out += text[i] == ' ' ? "&nbsp;" : text[i] == '\t' ? "&nbsp;&nbsp;&nbsp;&nbsp;" : escape(text.substr(i, character.size));
+            column += columns;
+            i += character.size;
         }
         return out;
     }

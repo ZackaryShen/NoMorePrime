@@ -215,7 +215,7 @@ void validate_knowledge_query(const json& arguments)
     if (arguments.contains("category") && (!arguments["category"].is_string() || !contains(CATEGORIES, arguments["category"].get<std::string>())))
         throw std::runtime_error("Unknown knowledge category.");
     if (arguments.contains("limit") &&
-        (!arguments["limit"].is_number_integer() || arguments["limit"].get<int>() < 1 || arguments["limit"].get<int>() > 10))
+        (!arguments["limit"].is_number_integer() || arguments["limit"] < 1 || arguments["limit"] > 10))
         throw std::runtime_error("limit must be an integer from 1 to 10.");
 }
 

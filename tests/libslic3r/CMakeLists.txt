@@ -76,6 +76,9 @@ add_executable(ai_print_assistant_tests
     test_ai_model_tools.cpp
     test_ai_model_features.cpp
     test_ai_generated_model.cpp
+    test_ai_design_checks.cpp
+    test_ai_design_library.cpp
+    test_ai_design_views.cpp
     test_ai_slice_tools.cpp
     test_ai_knowledge.cpp
     test_ai_chat_markdown.cpp
@@ -83,6 +86,7 @@ add_executable(ai_print_assistant_tests
     ../../src/slic3r/Utils/AIChatMarkdown.cpp
     ../../src/slic3r/Utils/AIPointerPath.cpp
     ../../src/slic3r/Utils/AIOpenSCAD.cpp
+    ../../src/slic3r/Utils/AIDesignBuild.cpp
     ../../src/slic3r/Utils/AIPrintAssistantChat.cpp
     ../../src/slic3r/Utils/AIPrintAssistantProvider.cpp)
 target_link_libraries(ai_print_assistant_tests PRIVATE ${TEST_LINK_LIBS})

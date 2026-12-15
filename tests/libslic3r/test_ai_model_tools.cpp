@@ -1,8 +1,17 @@
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/matchers/catch_matchers_string.hpp>
 #include "libslic3r/AIModelTools.hpp"
 #include "libslic3r/AIPrintAssistant.hpp"
 #include "libslic3r/TriangleSelector.hpp"
+#include <chrono>
+#include <cstdio>
+#include <cstdlib>
+#include <functional>
 #include <set>
+#ifdef _WIN32
+#include <windows.h>
+#include <psapi.h>
+#endif
 
 using namespace Slic3r;
 namespace AI = Slic3r::AIPrintAssistant;
@@ -38,6 +47,18 @@ struct ModelFixture
 };
 json text_parameters(const std::string& face = "top") { return {{"text", "hello"}, {"face", face}, {"height_mm", 5}, {"depth_mm", 0.6}}; }
 } // namespace
+
+TEST_CASE("Feature and mesh limits count only printable and subtractive triangles", "[AIPrintAssistant][fast]")
+{
+    ModelFixture f;
+    const auto   count = AI::solid_triangles(*f.cube);
+    REQUIRE(count > 0);
+    f.cube->add_volume(make_cube(3, 3, 3), ModelVolumeType::NEGATIVE_VOLUME, false);
+    CHECK(AI::solid_triangles(*f.cube) == 2 * count);
+    f.cube->add_volume(make_cube(4, 4, 4), ModelVolumeType::PARAMETER_MODIFIER, false);
+    f.cube->add_volume(make_cube(5, 5, 5), ModelVolumeType::SUPPORT_BLOCKER, false);
+    CHECK(AI::solid_triangles(*f.cube) == 2 * count);
+}
 
 TEST_CASE("Assistant live preview accumulates resize lettering settings and mixing", "[AIPrintAssistant][fast]")
 {
@@ -395,6 +416,23 @@ TEST_CASE("Assistant shape placement preserves explicit positions and parent-par
         const auto  bounds = volume->mesh().transformed_bounding_box(volume->get_matrix());
         CHECK((bounds.center() - f.cube->bounding_box_exact().center()).norm() < 0.001);
     }
+    SECTION("A centred negative belongs inside each copy even when the instances are far apart")
+    {
+        auto* second = f.cube->add_instance();
+        second->set_offset(Vec3d(300., -50., 0.));
+        auto params = operation.parameters;
+        params["instance_id"] = std::to_string(second->id().id);
+        params["type"] = "negative";
+        const auto  edit   = f.prepare("add_primitive", params);
+        const auto* object = edit.model.objects.front();
+        REQUIRE(object->volumes.size() == 2);
+        const auto* volume = object->volumes.back();
+        REQUIRE(volume->type() == ModelVolumeType::NEGATIVE_VOLUME);
+        for (const auto* instance : object->instances) {
+            const auto hole = volume->mesh().transformed_bounding_box(instance->get_matrix() * volume->get_matrix());
+            CHECK((hole.center() - object->instance_bounding_box(*instance).center()).norm() < 0.001);
+        }
+    }
     SECTION("New object requires a plate instead of silently using the origin")
     {
         operation.object_id.clear();
@@ -554,6 +592,8 @@ TEST_CASE("Assistant mixes preserve weighted recipes and active virtual IDs", "[
     CHECK(row->gradient_enabled);
     CHECK(std::abs(row->gradient_start - 0.9) < 0.001);
     CHECK(std::abs(row->gradient_end - 0.1) < 0.001);
+    CHECK_THROWS(f.operation("create_mix", {{"components", {1, 2}}, {"percentages", {100, 0}}}));
+    CHECK_NOTHROW(f.operation("create_mix", {{"components", {1, 2}}, {"percentages", {99, 1}}}));
     CHECK_THROWS(f.prepare("create_mix", {{"components", {1, 2}}, {"percentages", {50, 50}}, {"pattern", "123"}}));
     CHECK_THROWS(f.prepare("create_mix", {{"components", {1, 2}}, {"percentages", {50, 50}}, {"pattern", "129"}}));
     CHECK_THROWS(f.prepare("create_mix", {{"components", {1, 2}}, {"percentages", {70, 30}}, {"pattern", "12"}}));
@@ -622,4 +662,281 @@ TEST_CASE("Assistant geometry commit preserves project metadata and recovery ide
     REQUIRE(f.model.plates_custom_gcodes[3].gcodes.size() == 1);
     CHECK(f.model.plates_custom_gcodes[3].gcodes.front().extra == "Pause retained");
     CHECK(f.model.mk_name == "Project metadata retained");
+}
+
+namespace {
+// A sphere of about so many triangles.
+TriangleMesh dense_sphere(double radius, size_t triangles) { return make_sphere(radius, PI / std::sqrt(triangles / 4.)); }
+std::string        id_of(const ModelVolume* volume) { return volume ? std::to_string(volume->id().id) : std::string(); }
+AI::ModelOperation operation_on(const ModelFixture& f, const std::string& action, const json& params, const ModelVolume* volume)
+{
+    // The library checks the id's form; whether it names the project is for the caller to check.
+    return AI::parse_model_operation({{"context_id", "0123456789abcdef"},
+                                      {"operation", action},
+                                      {"object_id", f.object_id()},
+                                      {"volume_id", id_of(volume)},
+                                      {"parameters", params}});
+}
+AI::PreparedModelEdit prepare_on(const ModelFixture&   f,
+                                 const std::string&    action,
+                                 const json&           params,
+                                 const ModelVolume*    volume,
+                                 const AI::WorkedMesh* worked = nullptr)
+{
+    return AI::prepare_model_edit(f.model, f.mixes, f.colors, operation_on(f, action, params, volume), AI_ASSISTANT_RESOURCE_DIR,
+                                  std::nullopt, nullptr, nullptr, worked);
+}
+} // namespace
+
+TEST_CASE("Assistant heavy geometry operations are limited by what they work on", "[AIPrintAssistant][fast]")
+{
+    ModelFixture f;
+    f.cube->volumes[0]->set_mesh(make_sphere(10.));
+    const auto*  ball  = f.cube->volumes[0];
+    const size_t most  = std::max({AI::MAX_SIMPLIFY_TRIANGLES, AI::MAX_BOOLEAN_TRIANGLES, AI::MAX_CUT_TRIANGLES, AI::MAX_TEXT_TRIANGLES});
+    // Given its mesh afterwards, the volume works out no hull, which takes seconds for a ball this dense.
+    auto* dense = f.cube->add_volume(make_cube(1, 1, 1), ModelVolumeType::PARAMETER_MODIFIER, false);
+    dense->set_mesh(dense_sphere(5., most + most / 20));
+    REQUIRE(dense->mesh().facets_count() > most);
+    const json half = {{"reduction_percent", 50}};
+    const json cut  = {{"position_mm", {0, 0, 0}}, {"normal", {0, 0, 1}}, {"keep", "both"}};
+    // The refusal names the limit and says where the slicer's own tool is.
+    auto refused = [](const std::string& action, const std::function<void()>& call) {
+        try {
+            call();
+        } catch (const std::exception& error) {
+            const std::string what = error.what();
+            return what.find(std::to_string(AI::edit_triangle_limit(action)) + " triangles") != std::string::npos &&
+                   what.find("Simplify Model") != std::string::npos;
+        }
+        return false;
+    };
+    // Simplify counts the part it works on, whatever else the object holds and whatever kind the part is.
+    CHECK_NOTHROW(prepare_on(f, "simplify", half, ball));
+    CHECK(refused("simplify", [&] { AI::mesh_work(f.model, operation_on(f, "simplify", half, dense)); }));
+    CHECK(refused("simplify", [&] { prepare_on(f, "simplify", half, dense); }));
+    // A modifier or a blocker is not what a cut works on, however many triangles it has.
+    CHECK_NOTHROW(prepare_on(f, "cut", cut, nullptr));
+    dense->set_type(ModelVolumeType::SUPPORT_BLOCKER);
+    CHECK_NOTHROW(prepare_on(f, "cut", cut, nullptr));
+    // A part of the solid counts, and so does a volume cut out of it.
+    for (const auto type : {ModelVolumeType::MODEL_PART, ModelVolumeType::NEGATIVE_VOLUME}) {
+        dense->set_type(type);
+        CHECK(refused("cut", [&] { AI::mesh_work(f.model, operation_on(f, "cut", cut, nullptr)); }));
+        CHECK(refused("cut", [&] { prepare_on(f, "cut", cut, nullptr); }));
+        CHECK(refused("add_text", [&] { prepare_on(f, "add_text", text_parameters(), nullptr); }));
+        // Boolean counts the two parts it combines.
+        CHECK(refused("boolean", [&] { prepare_on(f, "boolean", {{"mode", "union"}, {"other_volume_id", id_of(dense)}}, ball); }));
+    }
+    // What changes no mesh has no limit.
+    CHECK(AI::edit_triangle_limit("rename") == 0);
+    CHECK_NOTHROW(prepare_on(f, "rename", {{"name", "Dense"}}, nullptr));
+}
+
+TEST_CASE("Assistant mesh work done beforehand goes into the edit as it is", "[AIPrintAssistant][fast]")
+{
+    ModelFixture f;
+    f.cube->volumes[0]->set_mesh(make_sphere(10.));
+    const auto* part = f.cube->volumes[0];
+    const json  half = {{"reduction_percent", 50}};
+    CHECK_FALSE(AI::mesh_work(f.model, operation_on(f, "rename", {{"name", "Ball"}}, nullptr)));
+    const auto work = AI::mesh_work(f.model, operation_on(f, "simplify", half, part));
+    REQUIRE(work);
+    CHECK(work->mesh == part->mesh_ptr());
+    const auto worked = AI::work_mesh(*work);
+    REQUIRE(worked.mesh);
+    REQUIRE(worked.hull);
+    CHECK(worked.mesh->facets_count() < part->mesh().facets_count());
+    // The edit takes the very mesh that was worked out, with its hull, and leaves the source alone.
+    auto edit = prepare_on(f, "simplify", half, part, &worked);
+    CHECK(edit.model.objects[0]->volumes[0]->mesh_ptr() == worked.mesh);
+    CHECK(edit.model.objects[0]->volumes[0]->get_convex_hull_shared_ptr() == worked.hull);
+    CHECK(part->mesh_ptr() == work->mesh);
+    // Without it the same work is done on the spot.
+    auto direct = prepare_on(f, "simplify", half, part);
+    CHECK(direct.model.objects[0]->volumes[0]->mesh().facets_count() == worked.mesh->facets_count());
+    // Work that answers another request is refused.
+    CHECK_THROWS_WITH(prepare_on(f, "simplify", {{"reduction_percent", 80}}, part, &worked), Catch::Matchers::ContainsSubstring("changed while"));
+    // So is work on a mesh the part no longer has: it would put the wrong geometry on the plate.
+    f.cube->volumes[0]->set_mesh(make_sphere(10.));
+    CHECK_THROWS_WITH(prepare_on(f, "simplify", half, part, &worked), Catch::Matchers::ContainsSubstring("changed while"));
+    // Simplifying stops where it is asked to.
+    CHECK_THROWS_WITH(AI::work_mesh(*AI::mesh_work(f.model, operation_on(f, "simplify", half, part)),
+                                    [] { throw std::runtime_error("Stopped by the user."); }),
+                      Catch::Matchers::ContainsSubstring("Stopped"));
+
+    // A boolean done beforehand is tied to both parts and to where they stand to each other.
+    ModelFixture g;
+    auto*        other = g.cube->add_volume(make_cube(10, 10, 10), ModelVolumeType::MODEL_PART, false);
+    other->set_offset(Vec3d(8, 8, 20));
+    const json   minus = {{"mode", "difference"}, {"other_volume_id", id_of(other)}};
+    const auto   cut   = AI::work_mesh(*AI::mesh_work(g.model, operation_on(g, "boolean", minus, g.cube->volumes[0])));
+    auto         done  = prepare_on(g, "boolean", minus, g.cube->volumes[0], &cut);
+    REQUIRE(done.model.objects[0]->volumes.size() == 1);
+    CHECK(done.model.objects[0]->volumes[0]->mesh_ptr() == cut.mesh);
+    CHECK(TriangleMesh(*cut.mesh).volume() < 27. * 27. * 27.);
+    CHECK(g.cube->volumes.size() == 2);
+    other->set_offset(Vec3d(8, 8, 21));
+    CHECK_THROWS_WITH(prepare_on(g, "boolean", minus, g.cube->volumes[0], &cut), Catch::Matchers::ContainsSubstring("changed while"));
+}
+
+TEST_CASE("Assistant background cuts preserve native plane cuts and reject stale results", "[AIPrintAssistant][fast]")
+{
+    ModelFixture f;
+    auto* extra = f.cube->add_volume(make_cube(3, 5, 6), ModelVolumeType::MODEL_PART, false);
+    extra->set_offset(Vec3d(4, 5, 2));
+    f.cube->add_volume(make_cube(4, 4, 25), ModelVolumeType::NEGATIVE_VOLUME, false)->set_offset(Vec3d(8, 8, 0));
+    auto* inst = f.cube->instances[0];
+    inst->set_offset(Vec3d(50, 40, 0));
+    inst->set_scaling_factor(Vec3d(1.2, 1., 1.));
+    inst->set_rotation(Vec3d(0., 0., 0.2));
+    const auto source = f.cube->volumes[0]->mesh_ptr();
+    for (const auto* keep : {"both", "upper", "lower"}) {
+        CAPTURE(keep);
+        const json params = {{"position_mm", {62, 54, 13}}, {"normal", {0.1, 0, 1}}, {"keep", keep}};
+        const auto work = AI::mesh_work(f.model, operation_on(f, "cut", params, nullptr));
+        REQUIRE(work);
+        REQUIRE(work->cut);
+        REQUIRE(work->cut->parts.size() == 2);
+        REQUIRE(work->cut->parts[0].mesh == source);
+        const auto worked = AI::work_mesh(*work);
+        REQUIRE(worked.cut);
+        REQUIRE(worked.cut->parts.size() == 2);
+        auto native = prepare_on(f, "cut", params, nullptr);
+        auto edit   = prepare_on(f, "cut", params, nullptr, &worked);
+        REQUIRE(native.model.objects.size() == edit.model.objects.size());
+        REQUIRE(edit.model.objects.size() == (params["keep"] == "both" ? 2 : 1));
+        size_t triangles = 0;
+        for (size_t i = 0; i < native.model.objects.size(); ++i) {
+            const auto* expected = native.model.objects[i];
+            const auto* actual   = edit.model.objects[i];
+            REQUIRE(expected->volumes.size() == actual->volumes.size());
+            CHECK(actual->id() != f.cube->id());
+            CHECK(actual->instances[0]->get_matrix().isApprox(expected->instances[0]->get_matrix()));
+            const auto& part = worked.cut->parts.front();
+            const auto& half = i == 0 && params["keep"] != "lower" ? part.upper : part.lower;
+            CHECK(actual->volumes[0]->mesh_ptr() == half.mesh);
+            CHECK(actual->volumes[0]->get_convex_hull_shared_ptr() == half.hull);
+            for (size_t j = 0; j < actual->volumes.size(); ++j) {
+                const auto* a = actual->volumes[j];
+                const auto* b = expected->volumes[j];
+                CHECK(a->type() == b->type());
+                CHECK(a->get_matrix().isApprox(b->get_matrix()));
+                CHECK(a->source.mesh_offset.isApprox(b->source.mesh_offset));
+                CHECK(a->mesh().its.vertices == b->mesh().its.vertices);
+                CHECK(a->mesh().its.indices == b->mesh().its.indices);
+                if (a->is_model_part())
+                    triangles += a->mesh().facets_count();
+            }
+        }
+        CHECK(worked.triangles() == triangles);
+        CHECK(f.cube->volumes[0]->mesh_ptr() == source);
+        auto moved = params;
+        moved["position_mm"][2] = 15;
+        CHECK_THROWS_WITH(prepare_on(f, "cut", moved, nullptr, &worked), Catch::Matchers::ContainsSubstring("changed while"));
+        extra->set_offset(Vec3d(5, 5, 2));
+        CHECK_THROWS_WITH(prepare_on(f, "cut", params, nullptr, &worked), Catch::Matchers::ContainsSubstring("changed while"));
+        extra->set_offset(Vec3d(4, 5, 2));
+        int calls = 0;
+        CHECK_THROWS_WITH(AI::work_mesh(*work, [&] {
+            if (++calls == 2)
+                throw std::runtime_error("Stopped by the user.");
+        }), Catch::Matchers::ContainsSubstring("Stopped"));
+    }
+}
+
+TEST_CASE("Assistant gives a part its hull with its new mesh", "[AIPrintAssistant][fast]")
+{
+    ModelFixture f;
+    auto*        other = f.cube->add_volume(make_cube(10, 10, 10), ModelVolumeType::MODEL_PART, false);
+    // It sticks out of the cube at one corner, up to (30, 30, 32).
+    other->set_offset(Vec3d(20, 20, 22));
+    auto        joined = prepare_on(f, "boolean", {{"mode", "union"}, {"other_volume_id", id_of(other)}}, f.cube->volumes[0]);
+    const auto* part   = joined.model.objects[0]->volumes[0];
+    // Arranging and the plate's bounds go by the hull, which a new mesh does not bring along by itself.
+    const auto hull = part->get_convex_hull().bounding_box();
+    const auto mesh = part->mesh().bounding_box();
+    CHECK((mesh.max - Vec3d(30, 30, 32)).norm() < 1e-6);
+    CHECK((hull.max - mesh.max).norm() < 1e-6);
+    CHECK((hull.min - mesh.min).norm() < 1e-6);
+    // Lettering that is edited gets one too.
+    auto lettered = f.prepare("add_text", text_parameters());
+    CHECK(lettered.model.objects[0]->volumes.back()->get_convex_hull_shared_ptr());
+}
+
+// Not part of the suite: prints how long each heavy operation takes on a dense mesh, and the most memory
+// the process held. AI_EDIT_OP names one of simplify, union, difference, cut and text; AI_EDIT_TRIANGLES
+// the size. One operation and size for each run, since the memory figure is the process's peak.
+TEST_CASE("Assistant edit operations on very large meshes", "[.timing]")
+{
+    const char*       op_env   = std::getenv("AI_EDIT_OP");
+    const char*       size_env = std::getenv("AI_EDIT_TRIANGLES");
+    const std::string op       = op_env ? op_env : "simplify";
+    const size_t      triangles = size_env ? size_t(std::atoll(size_env)) : 500000;
+    auto seconds = [](const std::function<void()>& work) {
+        const auto since = std::chrono::steady_clock::now();
+        work();
+        return std::chrono::duration<double>(std::chrono::steady_clock::now() - since).count();
+    };
+    ModelFixture f;
+    double       worker = 0., hull = 0., window = 0.;
+    size_t       before = 0, after = 0;
+    if (op == "simplify" || op == "union" || op == "difference") {
+        json params;
+        if (op == "simplify") {
+            f.cube->volumes[0]->set_mesh(dense_sphere(10., triangles));
+            const char* percent = std::getenv("AI_EDIT_PERCENT");
+            params = {{"reduction_percent", percent ? std::atoi(percent) : 50}};
+        } else if (op == "union") {
+            // Two dense balls that meet along a long curve.
+            f.cube->volumes[0]->set_mesh(dense_sphere(10., triangles / 2));
+            auto* other = f.cube->add_volume(dense_sphere(10., triangles / 2), ModelVolumeType::MODEL_PART, false);
+            other->set_offset(Vec3d(9., 1., 2.));
+            params = {{"mode", "union"}, {"other_volume_id", id_of(other)}};
+        } else {
+            // A hole through a dense ball.
+            f.cube->volumes[0]->set_mesh(dense_sphere(10., triangles));
+            auto* other = f.cube->add_volume(make_cylinder(2., 30.), ModelVolumeType::MODEL_PART, false);
+            other->set_offset(Vec3d(0.7, 0.3, -15.));
+            params = {{"mode", "difference"}, {"other_volume_id", id_of(other)}};
+        }
+        const auto operation = operation_on(f, op == "simplify" ? "simplify" : "boolean", params, f.cube->volumes[0]);
+        const auto work      = AI::mesh_work(f.model, operation);
+        before               = work->mesh->facets_count() + (work->other ? work->other->facets_count() : 0);
+        AI::WorkedMesh worked;
+        worker = seconds([&] { worked = AI::work_mesh(*work); });
+        hull   = seconds([&] { worked.mesh->convex_hull_3d(); });
+        after  = worked.mesh->facets_count();
+        window = seconds([&] { prepare_on(f, operation.operation, params, f.cube->volumes[0], &worked); });
+    } else if (op == "cut") {
+        f.cube->volumes[0]->set_mesh(dense_sphere(10., triangles));
+        before = f.cube->volumes[0]->mesh().facets_count();
+        const json params = {{"position_mm", {0, 0, 1}}, {"normal", {0, 0, 1}}, {"keep", "both"}};
+        const auto work = AI::mesh_work(f.model, operation_on(f, "cut", params, nullptr));
+        AI::WorkedMesh worked;
+        worker = seconds([&] { worked = AI::work_mesh(*work); });
+        AI::PreparedModelEdit cut;
+        window = seconds([&] { cut = prepare_on(f, "cut", params, nullptr, &worked); });
+        for (const auto* object : cut.model.objects)
+            for (const auto* volume : object->volumes) {
+                after += volume->mesh().facets_count();
+                // Time the same hulls again to estimate their share of the worker time.
+                hull += seconds([&] { volume->mesh().convex_hull_3d(); });
+            }
+    } else {
+        // Lettering on a cube that holds a dense ball: the whole solid is read to find the face.
+        auto* inside = f.cube->add_volume(dense_sphere(10., triangles), ModelVolumeType::MODEL_PART, false);
+        inside->set_offset(Vec3d(13.5, 13.5, 13.5));
+        before = inside->mesh().facets_count();
+        window = seconds([&] { after = f.prepare("add_text", text_parameters()).model.objects[0]->volumes.back()->mesh().facets_count(); });
+    }
+    double peak_mb = 0.;
+#ifdef _WIN32
+    PROCESS_MEMORY_COUNTERS counters;
+    if (GetProcessMemoryInfo(GetCurrentProcess(), &counters, sizeof(counters)))
+        peak_mb = counters.PeakWorkingSetSize / 1048576.;
+#endif
+    std::printf("%s, %zu triangles -> %zu: worker %.1f s (of which hull %.1f s), window %.2f s, peak memory %.0f MB\n", op.c_str(), before,
+                after, worker, hull, window, peak_mb);
+    std::fflush(stdout);
 }

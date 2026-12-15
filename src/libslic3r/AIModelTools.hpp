@@ -1,9 +1,12 @@
 #pragma once
 
 #include "Model.hpp"
+#include "CutUtils.hpp"
 #include "MixedFilament.hpp"
 #include <array>
+#include <functional>
 #include <map>
+#include <memory>
 #include <optional>
 #include <set>
 #include <nlohmann/json.hpp>
@@ -40,6 +43,51 @@ ModelToolContext capture_model_tool_context(const Model&                    mode
                                             const MixedFilamentManager&     mixes,
                                             const std::string&              project_state = {},
                                             ContextParts*                   parts         = nullptr);
+
+// The most triangles in what an operation works on: the part for simplify, the two parts for boolean,
+// the object's solid parts for cut and text. Simplify, boolean and cut run on a worker that shares
+// only immutable meshes. Text takes about half a second on a dense ball of five million triangles.
+inline constexpr size_t MAX_SIMPLIFY_TRIANGLES = 5000000;
+inline constexpr size_t MAX_BOOLEAN_TRIANGLES  = 5000000;
+inline constexpr size_t MAX_CUT_TRIANGLES      = 5000000;
+inline constexpr size_t MAX_TEXT_TRIANGLES     = 5000000;
+
+// Both mesh edits and feature detection count solid and negative volumes, excluding modifiers and blockers.
+size_t solid_triangles(const ModelObject& object);
+// 0 for an operation without a limit.
+size_t edit_triangle_limit(const std::string& operation);
+
+// What simplify, boolean and cut work out from meshes alone. A model's objects get their IDs from a counter
+// that only the main thread may use, so the model stays there; the meshes are shared and never changed
+// in place, and working on them is safe anywhere.
+struct MeshWork
+{
+    std::string                         operation; // simplify, boolean or cut
+    std::shared_ptr<const TriangleMesh> mesh;      // The part the result goes into.
+    std::shared_ptr<const TriangleMesh> other;     // boolean: the part combined with it.
+    Transform3d                         other_to_mesh = Transform3d::Identity();
+    std::string                         mode;      // boolean: union, difference or intersection
+    double                              reduction_percent = 0.;
+
+    std::shared_ptr<const Cut::PlaneInput> cut;
+
+    // Whether both describe the same work on the very same meshes.
+    bool same(const MeshWork& rhs) const;
+};
+struct WorkedMesh
+{
+    MeshWork                            from;
+    std::shared_ptr<const TriangleMesh> mesh;
+    // A part given a new mesh does not work out its hull itself, and the hull of a dense round part takes seconds.
+    std::shared_ptr<const TriangleMesh> hull;
+    std::shared_ptr<const Cut::PlaneResult> cut;
+    size_t triangles() const;
+};
+// The mesh work of an operation, or nothing when it has none. Throws what makes the operation
+// impossible, its triangle limit included, so that nothing is started in vain.
+std::optional<MeshWork> mesh_work(const Model& model, const ModelOperation& operation);
+// Cancellation is checked during simplify and between cut parts and hulls. A boolean finishes in full.
+WorkedMesh work_mesh(const MeshWork& work, const std::function<void()>& throw_on_cancel = nullptr);
 
 struct PreparedModelEdit
 {
@@ -109,7 +157,9 @@ private:
 // supplied by the application, never guessed by the model. The plate centre is
 // required when creating a new object without an explicit position. Modifier
 // operations need the target object's effective settings, and
-// add_feature_modifier the object's current feature report.
+// add_feature_modifier the object's current feature report. Mesh work done beforehand
+// is used when it was done on the meshes the model still has, and refused otherwise;
+// without it the work is done here.
 PreparedModelEdit prepare_model_edit(const Model&                    model,
                                      const MixedFilamentManager&     mixes,
                                      const std::vector<std::string>& colors,
@@ -117,6 +167,7 @@ PreparedModelEdit prepare_model_edit(const Model&                    model,
                                      const std::string&              resource_directory,
                                      const std::optional<Vec3d>&     new_object_plate_center = std::nullopt,
                                      const DynamicPrintConfig*       object_settings         = nullptr,
-                                     const FeatureReport*            features                = nullptr);
+                                     const FeatureReport*            features                = nullptr,
+                                     const WorkedMesh*               worked                  = nullptr);
 
 } // namespace Slic3r::AIPrintAssistant

@@ -2,6 +2,7 @@
 
 #include <array>
 #include <string>
+#include <vector>
 #include "libslic3r/AIPrintAssistant.hpp"
 
 namespace Slic3r::AIPrintAssistant {
@@ -9,18 +10,20 @@ namespace Slic3r::AIPrintAssistant {
 // Gateway is Snapmaker's internal AI gateway: one OpenAI-compatible endpoint
 // and key that relays to DeepSeek and BigModel models. It is only reachable on
 // the company network.
-enum class Provider { OpenRouter, Anthropic, BigModel, BigModelCodingPlan, DeepSeek, Gateway };
+enum class Provider { OpenRouter, Anthropic, BigModel, BigModelCodingPlan, DeepSeek, Gateway, Custom, Qwen, Kimi };
 inline constexpr Provider                DEFAULT_PROVIDER = Provider::Gateway;
-// In the order the settings dialog lists them.
-inline constexpr std::array<Provider, 6> PROVIDERS        = {Provider::Gateway,  Provider::OpenRouter,         Provider::Anthropic,
-                                                             Provider::BigModel, Provider::BigModelCodingPlan, Provider::DeepSeek};
+// Built-in routes in display order. Saved custom profiles have their own IDs.
+inline constexpr std::array<Provider, 8> PROVIDERS = {
+    Provider::Gateway, Provider::OpenRouter, Provider::Anthropic, Provider::BigModel,
+    Provider::BigModelCodingPlan, Provider::DeepSeek, Provider::Qwen, Provider::Kimi
+};
 inline constexpr bool is_bigmodel(Provider provider) { return provider == Provider::BigModel || provider == Provider::BigModelCodingPlan; }
 inline constexpr bool uses_chat_completions(Provider provider) { return provider != Provider::Anthropic; }
-// DeepSeek and BigModel return their reasoning in reasoning_content and need it
-// sent back on later rounds; so does the gateway, which relays to both.
+// These routes can return reasoning_content for replay on later turns.
 inline constexpr bool uses_reasoning_content(Provider provider)
 {
-    return is_bigmodel(provider) || provider == Provider::DeepSeek || provider == Provider::Gateway;
+    return is_bigmodel(provider) || provider == Provider::DeepSeek || provider == Provider::Gateway ||
+           provider == Provider::Qwen || provider == Provider::Kimi;
 }
 // The API a request ends up at, which decides its thinking parameters. Through
 // the gateway the model name tells.
@@ -34,7 +37,22 @@ struct ProviderInfo
     const char* default_model;
 };
 
+struct CustomProvider
+{
+    std::string id, name, endpoint, model;
+};
+
+std::string new_custom_provider_id();
+// Return the complete Chat Completions URL. Invalid or insecure routes throw.
+std::string custom_endpoint(const std::string& url);
+bool        custom_key_optional(const std::string& endpoint);
+// Only non-secret settings belong here. The OS credential service uses the profile ID.
+std::vector<CustomProvider> parse_custom_providers(const std::string& text);
+std::string                serialize_custom_providers(const std::vector<CustomProvider>& profiles);
+
 ProviderInfo provider_info(Provider provider);
+// Only the tested route may retry with a larger completion allowance.
+bool supports_reasoning_recovery(Provider provider, const std::string& model);
 // Stable storage identifier, independent of display name and dropdown ordering.
 const char* provider_id(Provider provider);
 // Throws unless the model ID is well formed for the provider.

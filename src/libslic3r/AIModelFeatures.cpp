@@ -9,15 +9,21 @@
 #include "Model.hpp"
 #include "Print.hpp"
 #include "Slicing.hpp"
+#include "Support/TreeSupport.hpp"
 #include "TriangleMeshSlicer.hpp"
 #include "GCode/SeamPlacer.hpp"
 #include "Geometry/ConvexHull.hpp"
 #include <algorithm>
+#include <array>
+#include <chrono>
 #include <cmath>
 #include <limits>
 #include <map>
 #include <numeric>
+#include <memory>
+#include <mutex>
 #include <set>
+#include <unordered_map>
 #include <tbb/parallel_for.h>
 
 namespace Slic3r::AIPrintAssistant {
@@ -52,15 +58,11 @@ struct Body
 class SolidTest
 {
 public:
-    SolidTest(const std::vector<Body>& parts, const std::vector<Body>& negatives)
-    {
-        for (const auto& body : parts)
-            m_parts.emplace_back(body.its);
-        for (const auto& body : negatives)
-            m_negatives.emplace_back(body.its);
-    }
-    bool inside_part(const Vec3d& p, int skip = -1) const { return inside(m_parts, p, skip); }
-    bool inside_negative(const Vec3d& p, int skip = -1) const { return inside(m_negatives, p, skip); }
+    // The search trees take time and memory to build for a large mesh, and a single part with nothing
+    // cut from it seldom asks: they are built at the first question. The bodies have to outlive this.
+    SolidTest(const std::vector<Body>& parts, const std::vector<Body>& negatives) : m_part_bodies(parts), m_negative_bodies(negatives) {}
+    bool inside_part(const Vec3d& p, int skip = -1) const { return inside(trees().first, p, skip); }
+    bool inside_negative(const Vec3d& p, int skip = -1) const { return inside(trees().second, p, skip); }
     bool solid(const Vec3d& p) const { return inside_part(p) && !inside_negative(p); }
 
 private:
@@ -73,7 +75,21 @@ private:
                 return true;
         return false;
     }
-    std::vector<AABBMesh> m_parts, m_negatives;
+    using Trees = std::pair<std::vector<AABBMesh>, std::vector<AABBMesh>>;
+    const Trees& trees() const
+    {
+        std::call_once(m_once, [this] {
+            for (const auto& body : m_part_bodies)
+                m_trees.first.emplace_back(body.its);
+            for (const auto& body : m_negative_bodies)
+                m_trees.second.emplace_back(body.its);
+        });
+        return m_trees;
+    }
+    const std::vector<Body>& m_part_bodies;
+    const std::vector<Body>& m_negative_bodies;
+    mutable std::once_flag   m_once;
+    mutable Trees            m_trees;
 };
 
 // The printed surface: faces of model parts that are not buried in another part
@@ -568,7 +584,12 @@ void detect_faces(const std::vector<Surface>& surfaces, const FeatureParams& p, 
             }
         std::vector<int> parent(edges.size());
         std::iota(parent.begin(), parent.end(), 0);
-        std::function<int(int)> root = [&](int i) { return parent[i] == i ? i : parent[i] = root(parent[i]); };
+        // Not recursive: a long chain of edges would otherwise be as deep a call stack.
+        auto root = [&](int i) {
+            for (; parent[i] != i; i = parent[i])
+                parent[i] = parent[parent[i]];
+            return i;
+        };
         std::map<std::pair<int, bool>, int> by_vertex;
         for (int i = 0; i < int(edges.size()); ++i)
             for (int v : {edges[i].a, edges[i].b}) {
@@ -693,7 +714,11 @@ std::vector<std::vector<size_t>> group_islands(const std::vector<Island>& island
 {
     std::vector<size_t> parent(islands.size());
     std::iota(parent.begin(), parent.end(), size_t(0));
-    std::function<size_t(size_t)> root = [&](size_t i) { return parent[i] == i ? i : parent[i] = root(parent[i]); };
+    auto root = [&](size_t i) {
+        for (; parent[i] != i; i = parent[i])
+            parent[i] = parent[parent[i]];
+        return i;
+    };
     std::map<size_t, std::vector<size_t>> by_layer;
     for (size_t i = 0; i < islands.size(); ++i)
         by_layer[islands[i].layer].push_back(i);
@@ -716,6 +741,26 @@ std::vector<std::vector<size_t>> group_islands(const std::vector<Island>& island
     return result;
 }
 
+// The union of shapes that largely cover each other, as one wall's outline does on each of its layers.
+// Clipper slows down sharply when hundreds of outlines nearly coincide (fourteen of the eighteen seconds
+// a two-million-triangle piece took at 0.08 mm layers), so they are joined a few at a time. Each set is
+// a union already.
+ExPolygons merged(std::vector<ExPolygons> sets)
+{
+    constexpr size_t AT_ONCE = 4;
+    while (sets.size() > 1) {
+        std::vector<ExPolygons> next((sets.size() + AT_ONCE - 1) / AT_ONCE);
+        tbb::parallel_for(size_t(0), next.size(), [&](size_t i) {
+            ExPolygons all;
+            for (size_t k = AT_ONCE * i; k < std::min(sets.size(), AT_ONCE * (i + 1)); ++k)
+                append(all, std::move(sets[k]));
+            next[i] = union_ex(all);
+        });
+        sets = std::move(next);
+    }
+    return sets.empty() ? ExPolygons{} : std::move(sets.front());
+}
+
 ModelFeature island_feature(const std::string& kind, const std::vector<Island>& islands, const std::vector<size_t>& group)
 {
     ModelFeature feature;
@@ -723,13 +768,11 @@ ModelFeature island_feature(const std::string& kind, const std::vector<Island>& 
     double lo = std::numeric_limits<double>::max(), hi = std::numeric_limits<double>::lowest(), largest = 0.;
     std::set<size_t> layers;
     for (size_t i : group) {
-        feature.footprint.push_back(islands[i].shape);
         lo      = std::min(lo, islands[i].z_lo);
         hi      = std::max(hi, islands[i].z_hi);
         largest = std::max(largest, mm2(islands[i].shape.area()));
         layers.insert(islands[i].layer);
     }
-    feature.footprint = union_ex(feature.footprint);
     // Consecutive layers share a slab, at most MAX_BANDS of them.
     const size_t                  first = *layers.begin(), per_slab = (*layers.rbegin() - first) / MAX_BANDS + 1;
     std::map<size_t, FeatureSlab> slabs;
@@ -740,10 +783,17 @@ ModelFeature island_feature(const std::string& kind, const std::vector<Island>& 
         slab.z_hi                = created ? islands[i].z_hi : std::max(slab.z_hi, islands[i].z_hi);
         slab.shape.push_back(islands[i].shape);
     }
-    for (auto& [index, slab] : slabs) {
-        slab.shape = union_ex(slab.shape);
-        feature.slabs.push_back(std::move(slab));
-    }
+    std::vector<FeatureSlab*> each;
+    for (auto& [index, slab] : slabs)
+        each.push_back(&slab);
+    tbb::parallel_for(size_t(0), each.size(), [&](size_t k) { each[k]->shape = union_ex(each[k]->shape); });
+    // Seen from above, the feature is its slabs together.
+    std::vector<ExPolygons> shapes;
+    for (const auto* slab : each)
+        shapes.push_back(slab->shape);
+    feature.footprint = merged(std::move(shapes));
+    for (auto* slab : each)
+        feature.slabs.push_back(std::move(*slab));
     const auto extents = get_extents(feature.footprint);
     feature.box        = BoundingBoxf3(Vec3d(unscaled(extents.min.x()), unscaled(extents.min.y()), lo),
                                        Vec3d(unscaled(extents.max.x()), unscaled(extents.max.y()), hi));
@@ -778,7 +828,10 @@ double min_width(const Polygon& hull)
     return unscaled(best);
 }
 
-void detect_layers(const std::vector<SliceLayer>& layers, const FeatureParams& p, double object_height, std::vector<ModelFeature>& out)
+// cancel is asked once a layer: this is the longest stage for a large object, and stopping it must not wait.
+// lap is told when each part of the work ends, so that its time can be noted.
+void detect_layers(const std::vector<SliceLayer>& layers, const FeatureParams& p, double object_height, std::vector<ModelFeature>& out,
+                   const std::function<void()>& cancel, const std::function<void(const char*)>& lap)
 {
     if (layers.empty())
         return;
@@ -848,6 +901,7 @@ void detect_layers(const std::vector<SliceLayer>& layers, const FeatureParams& p
     std::vector<Found> found(layers.size());
     tbb::parallel_for(tbb::blocked_range<size_t>(0, layers.size()), [&](const tbb::blocked_range<size_t>& range) {
         for (size_t i = range.begin(); i < range.end(); ++i) {
+            cancel();
             const auto& layer = layers[i];
             auto&       here  = found[i];
             auto        add   = [&](std::vector<Island>& list, const ExPolygons& shapes) {
@@ -909,32 +963,50 @@ void detect_layers(const std::vector<SliceLayer>& layers, const FeatureParams& p
                                 std::make_pair(&layer.fine, &fine), std::make_pair(&layer.small, &small), std::make_pair(&layer.gaps, &gaps)})
             to->insert(to->end(), std::make_move_iterator(from->begin()), std::make_move_iterator(from->end()));
     }
+    lap("each layer");
     // Thin plates: a bottom surface that becomes a top surface within fewer
     // layers than the top and bottom shells together.
+    // Two layers of a round wall are never quite the same outline, and what one has that the other
+    // lacks is a film nanometres wide. It is no surface, an offset of it comes out wider than it is,
+    // and there is one on every layer: only pieces of at least one line width squared go on.
+    auto surfaces = [&](ExPolygons shapes) {
+        shapes.erase(std::remove_if(shapes.begin(), shapes.end(), [&](const ExPolygon& shape) { return !keep(shape); }), shapes.end());
+        return shapes;
+    };
     std::vector<ExPolygons> bottoms(layers.size()), tops(layers.size());
-    for (size_t i = 0; i < layers.size(); ++i) {
-        bottoms[i] = i == 0 ? layers[i].solid : diff_ex(layers[i].solid, layers[i - 1].solid);
-        tops[i]    = i + 1 == layers.size() ? layers[i].solid : diff_ex(layers[i].solid, layers[i + 1].solid);
-    }
+    tbb::parallel_for(tbb::blocked_range<size_t>(0, layers.size()), [&](const tbb::blocked_range<size_t>& range) {
+        for (size_t i = range.begin(); i < range.end(); ++i) {
+            cancel();
+            bottoms[i] = surfaces(i == 0 ? layers[i].solid : diff_ex(layers[i].solid, layers[i - 1].solid));
+            tops[i]    = surfaces(i + 1 == layers.size() ? layers[i].solid : diff_ex(layers[i].solid, layers[i + 1].solid));
+        }
+    });
+    lap("tops and bottoms");
     std::map<size_t, double> plate_thickness;
     for (size_t b = 0; b < layers.size(); ++b) {
         if (bottoms[b].empty())
             continue;
+        cancel();
         ExPolygons claimed;
         for (size_t t = b; t < layers.size() && int(t - b) < p.shell_layers - 1; ++t) {
             if (tops[t].empty())
                 continue;
             // Slivers narrower than two lines, such as a sphere's equator, print
-            // as walls rather than top and bottom shells.
-            for (const auto& patch : opening_ex(diff_ex(intersection_ex(bottoms[b], tops[t]), claimed), w))
-                if (keep(patch)) {
-                    plate_thickness[plates.size()] = layers[t].z_hi - layers[b].z_lo;
-                    plates.push_back({b, layers[b].z_lo, layers[t].z_hi, patch});
-                }
+            // as walls rather than top and bottom shells. An opening never reaches
+            // past the shape it opens: cut back to that shape, a wrong offset of a
+            // thin piece cannot add area.
+            const auto shared = surfaces(diff_ex(intersection_ex(bottoms[b], tops[t]), claimed));
+            if (!shared.empty())
+                for (const auto& patch : intersection_ex(opening_ex(shared, w), shared))
+                    if (keep(patch)) {
+                        plate_thickness[plates.size()] = layers[t].z_hi - layers[b].z_lo;
+                        plates.push_back({b, layers[b].z_lo, layers[t].z_hi, patch});
+                    }
             append(claimed, tops[t]);
         }
     }
 
+    lap("plates");
     add_islands("bridge", bridges, out, [&](ModelFeature& f, const std::vector<size_t>& group) {
         double span = 0., angle = 0.;
         for (size_t i : group)
@@ -962,6 +1034,7 @@ void detect_layers(const std::vector<SliceLayer>& layers, const FeatureParams& p
         f.measures["threshold_to_cover_mm"] = std::ceil(outline / (2. * PI) * 10.) / 10.;
         f.significance                   = f.box.size().z();
     });
+    lap("joining walls and sections");
     add_islands("thin_plate", plates, out, [&](ModelFeature& f, const std::vector<size_t>& group) {
         double thinnest = std::numeric_limits<double>::max();
         for (size_t i : group)
@@ -973,6 +1046,7 @@ void detect_layers(const std::vector<SliceLayer>& layers, const FeatureParams& p
         f.measures["narrower_than_mm"] = round_to(p.line_width, 0.01);
     });
 
+    lap("joining layers");
     // Holes in the slices: open at an end they are holes, capped at both ends
     // enclosed cavities.
     std::vector<Island> holes;
@@ -1099,6 +1173,16 @@ void detect_horizontal_holes(const std::vector<Body>& bodies, const SolidTest& t
                 double depth = start;
                 while (depth < extent && !core(depth) && ring(depth))
                     depth += step;
+                // A teardrop has a long circular arc too. Only give round-roof
+                // advice if material actually closes the circle at its crown.
+                // Sample away from both mouths so a countersink does not hide it.
+                const Vec3d up = side.cross(axis).normalized();
+                const Vec3d crown = center + up * (radius + std::min(0.15 * radius, 0.4 * step));
+                const double span = std::max(0., depth - step - start);
+                if (!test.solid(crown + axis * (start + 0.5 * span)) &&
+                    !test.solid(crown + axis * (start + 0.25 * span)) &&
+                    !test.solid(crown + axis * (start + 0.75 * span)))
+                    continue;
                 found.push_back({center + axis * (start - step), axis, radius, depth - start + step, !core(depth)});
             }
         }
@@ -1197,11 +1281,14 @@ void mark_bridged(std::vector<ModelFeature>& features, double layer_height)
     }
 }
 
+void mark_filtered_overhangs(FeatureReport& report, const std::function<void()>& cancel);
+
 const std::map<std::string, const char*>& definitions()
 {
     static const std::map<std::string, const char*> text = {
         {"overhang", "Downward faces where at least half the outer wall line hangs over air, the slicer's two steepest overhang "
-                     "speed bands. needs_support compares the slope with support_threshold_angle; bridged_percent is how much of "
+                     "speed bands. needs_support checks the threshold and layer geometry. support_exemption names a filtered area. "
+                     "bridged_percent is how much of "
                      "it the slicer can bridge instead."},
         {"shallow_slope", "Upward faces so shallow that each layer leaves a step wider than a line: visible stair-stepping."},
         {"flat_top", "Level upward faces: top surfaces, candidates for ironing."},
@@ -1266,7 +1353,85 @@ FeatureParams feature_params(const DynamicPrintConfig& config)
         const double value = width->get_abs_value(p.nozzle_diameter);
         p.line_width       = value > 0. ? value : Flow::auto_extrusion_width(frExternalPerimeter, float(p.nozzle_diameter));
     }
+    p.support_width = p.line_width;
+    if (const auto* width = config.option<ConfigOptionFloatOrPercent>("line_width")) {
+        const double value = width->get_abs_value(p.nozzle_diameter);
+        if (value > 0.)
+            p.support_width = value;
+    }
+    if (const auto* type = config.option<ConfigOptionEnum<SupportType>>("support_type"))
+        p.tree_support = is_tree(type->value);
+    if (config.has("support_remove_small_overhang"))
+        p.remove_small_overhangs = config.opt_bool("support_remove_small_overhang");
     return p;
+}
+
+json design_profile(const DynamicPrintConfig& config, double printable_height)
+{
+    const auto p = feature_params(config);
+    const int filament = config.has("extruder") && config.opt_int("extruder") > 0 ? config.opt_int("extruder") :
+                         config.has("wall_filament") ? std::max(1, config.opt_int("wall_filament")) : 1;
+    const auto* types   = config.option<ConfigOptionStrings>("filament_type");
+    const auto* nozzles = config.option<ConfigOptionFloats>("nozzle_diameter");
+    const auto  index   = static_cast<unsigned>(filament - 1);
+    const bool  has_nozzle = nozzles && !nozzles->values.empty();
+    const auto  width = [&](const char* key, double fallback) {
+        return has_nozzle && config.has(key) && config.has("line_width") ? Flow::extrusion_width(key, config, index) : fallback;
+    };
+    const double line = width("line_width", p.support_width);
+    const double outer = width("outer_wall_line_width", p.line_width);
+    const double inner = width("inner_wall_line_width", line);
+    // Use the wider wall line so the recommended thickness fits three lines of either kind.
+    return {{"material", types && index < types->values.size() ? json(types->values[index]) : json(nullptr)},
+            {"wall_filament", filament},
+            {"printable_height_mm", round_to(printable_height, 0.001)},
+            {"nozzle_diameter_mm", round_to(has_nozzle ? nozzles->get_at(index) : p.nozzle_diameter, 0.001)},
+            {"layer_height_mm", round_to(p.layer_height, 0.001)},
+            {"first_layer_height_mm", round_to(p.first_layer_height, 0.001)},
+            {"line_width_mm", round_to(line, 0.001)},
+            {"outer_wall_line_width_mm", round_to(outer, 0.001)},
+            {"inner_wall_line_width_mm", round_to(inner, 0.001)},
+            {"min_wall_mm", round_to(3. * std::max(outer, inner), 0.001)},
+            {"support_threshold_angle_deg_from_horizontal", p.support_angle},
+            {"supports_enabled", config.has("enable_support") && config.opt_bool("enable_support")}};
+}
+
+// The fingerprint of a volume's mesh. Hashing every vertex takes a while on a large mesh, and the key
+// is asked for at every check of the plate, so the answer is kept for as long as the mesh lives. The
+// two places that change a mesh in place, centring and scaling it after creation, move every vertex,
+// which the sampled vertices show.
+static std::uint64_t volume_fingerprint(const ModelVolume& volume)
+{
+    struct Known
+    {
+        std::weak_ptr<const TriangleMesh> mesh;
+        size_t                            vertices = 0, faces = 0;
+        std::uint64_t                     sample = 0, key = 0;
+    };
+    static std::mutex                                     guard;
+    static std::unordered_map<const TriangleMesh*, Known> known;
+    const auto                                            mesh = volume.mesh_ptr();
+    if (!mesh)
+        return 0;
+    const auto&   its    = mesh->its;
+    std::uint64_t sample = 14695981039346656037ull;
+    for (size_t i = 0, step = std::max<size_t>(1, its.vertices.size() / 16); i < its.vertices.size(); i += step) {
+        const auto* bytes = reinterpret_cast<const unsigned char*>(its.vertices[i].data());
+        for (size_t b = 0; b < 3 * sizeof(float); ++b)
+            sample = (sample ^ bytes[b]) * 1099511628211ull;
+    }
+    std::lock_guard lock(guard);
+    if (const auto found = known.find(mesh.get());
+        found != known.end() && found->second.mesh.lock() == mesh && found->second.vertices == its.vertices.size() &&
+        found->second.faces == its.indices.size() && found->second.sample == sample)
+        return found->second.key;
+    // The meshes that are gone make room once there are many.
+    if (known.size() >= 256)
+        for (auto it = known.begin(); it != known.end();)
+            it = it->second.mesh.expired() ? known.erase(it) : std::next(it);
+    const auto key    = mesh_fingerprint(its);
+    known[mesh.get()] = {mesh, its.vertices.size(), its.indices.size(), sample, key};
+    return key;
 }
 
 std::uint64_t feature_geometry_key(const ModelObject& object, size_t instance, const DynamicPrintConfig& config)
@@ -1280,7 +1445,7 @@ std::uint64_t feature_geometry_key(const ModelObject& object, size_t instance, c
     // Field by field: the struct's padding bytes are indeterminate.
     const auto p = feature_params(config);
     for (double value : {p.layer_height, p.first_layer_height, p.line_width, p.nozzle_diameter, p.support_angle, p.ear_max_angle,
-                         p.ear_detection, double(p.shell_layers)})
+                         p.ear_detection, double(p.shell_layers), p.support_width, double(p.tree_support), double(p.remove_small_overhangs)})
         feed(&value, sizeof(value));
     const Transform3d placed = object.instances[instance]->get_matrix();
     // The advice reads the name, so a renamed object is read again.
@@ -1289,7 +1454,7 @@ std::uint64_t feature_geometry_key(const ModelObject& object, size_t instance, c
         // Modifiers and support volumes change no detected geometry.
         if (!volume->is_model_part() && volume->type() != ModelVolumeType::NEGATIVE_VOLUME)
             continue;
-        const auto key    = mesh_fingerprint(volume->mesh().its);
+        const auto key    = volume_fingerprint(*volume);
         const auto type   = int(volume->type());
         const auto filler = volume->extruder_id();
         const auto paint  = volume->mmu_segmentation_facets.timestamp();
@@ -1325,11 +1490,20 @@ FeatureReport detect_model_features(const ModelObject& object, size_t instance, 
     report.object_name  = object.name;
     report.instance_id  = std::to_string(object.instances[instance]->id().id);
     report.params       = feature_params(config);
-    report.geometry_key = feature_geometry_key(object, instance, config);
     const auto        cancel = [&] {
         if (throw_on_cancel)
             throw_on_cancel();
     };
+    // Each stage's time goes into the report, and each stage ends by asking whether to go on.
+    auto       since = std::chrono::steady_clock::now();
+    const auto stage = [&](const char* name) {
+        const auto now = std::chrono::steady_clock::now();
+        report.phase_ms.emplace_back(name, std::chrono::duration<double, std::milli>(now - since).count());
+        since = now;
+        cancel();
+    };
+    report.geometry_key = feature_geometry_key(object, instance, config);
+    stage("key");
     const Transform3d inst = object.instances[instance]->get_matrix();
     std::vector<Body> parts, negatives;
     const int         object_filament = object.config.has("extruder") ? std::max(1, object.config.get().opt_int("extruder")) : 1;
@@ -1344,25 +1518,50 @@ FeatureReport detect_model_features(const ModelObject& object, size_t instance, 
     }
     if (parts.empty())
         throw std::runtime_error("The object has no solid parts.");
+    for (const auto* bodies : {&parts, &negatives})
+        for (const auto& body : *bodies)
+            report.triangles += body.its.indices.size();
+    stage("meshes");
+    // Every stage reads the whole mesh, however large. Measured on meshes of up to five million
+    // triangles, the stages that walk the faces take well under a second per million, where a
+    // simplified copy for them to read took ten times as long to make.
     const auto box = object.instance_bounding_box(instance);
     SolidTest  test(parts, negatives);
-    detect_faces(printed_surfaces(parts, negatives, test, report.params.line_width), report.params, box.min.z(), report.features);
-    cancel();
+    {
+        const auto surfaces = printed_surfaces(parts, negatives, test, report.params.line_width);
+        stage("surfaces");
+        detect_faces(surfaces, report.params, box.min.z(), report.features);
+        stage("faces");
+    }
     const bool several_filaments = std::any_of(parts.begin(), parts.end(), [&](const Body& b) { return b.filament != parts.front().filament; });
     const auto layers            = slice_layers(object, instance, config, several_filaments, cancel);
-    detect_layers(layers, report.params, box.size().z(), report.features);
+    stage("slice");
+    // The longest stage: its parts are timed one by one, under names that begin with "layers: ".
+    auto lap_since = std::chrono::steady_clock::now();
+    detect_layers(layers, report.params, box.size().z(), report.features, cancel, [&](const char* name) {
+        const auto now = std::chrono::steady_clock::now();
+        report.phase_ms.emplace_back(std::string("layers: ") + name, std::chrono::duration<double, std::milli>(now - lap_since).count());
+        lap_since = now;
+    });
     mark_bridged(report.features, report.params.layer_height);
-    cancel();
-    if (several_filaments)
+    stage("layers");
+    if (several_filaments) {
         detect_material_boundaries(layers, parts, report.params, report.features);
-    std::vector<Body> all = parts;
-    all.insert(all.end(), negatives.begin(), negatives.end());
-    detect_horizontal_holes(all, test, report.params, box.size().norm(), report.features);
+        stage("materials");
+    }
+    {
+        std::vector<Body> all = parts;
+        all.insert(all.end(), negatives.begin(), negatives.end());
+        detect_horizontal_holes(all, test, report.params, box.size().norm(), report.features);
+        stage("holes");
+    }
     detect_parts(object, inst, report.params, report.features);
-    cancel();
+    stage("parts");
     report.solid.reserve(layers.size());
     for (const auto& layer : layers)
         report.solid.push_back({layer.z_lo, layer.z_hi, layer.solid});
+    mark_filtered_overhangs(report, cancel);
+    stage("support filter");
     // Largest first within each kind, so IDs and truncation favour what matters.
     std::stable_sort(report.features.begin(), report.features.end(), [](const ModelFeature& a, const ModelFeature& b) {
         return a.kind != b.kind ? a.kind < b.kind : a.significance > b.significance;
@@ -1382,17 +1581,9 @@ constexpr double BRIM_HEIGHT_TO_BASE    = 5.;  // a part this many times taller 
 constexpr double SEPARATE_PARTS_MM      = 1.;  // a brim would join first-layer islands closer than this
 constexpr double SUPPORT_MARK_AREA_MM2  = 50.; // supports leave marks worth asking about on a surface this large
 constexpr size_t MAX_ADVICE_ITEMS       = 8;
-// The slicer's own support generation leaves out an overhang it calls small (TreeSupport's
-// check_small_overhang, on by default as support_remove_small_overhang): one that vanishes when
-// shrunk by two and a half line widths. A cantilever, which reaches more than 3 mm from what
-// carries it, is supported whatever its width, and so is a small overhang that goes on for 3 mm
-// of height.
 constexpr double LEVEL_UNDERSIDE_DEG        = 89.; // from vertical: an underside this level prints in the air without support
-constexpr double SMALL_OVERHANG_LINE_WIDTHS = 2.5;
-constexpr double SMALL_OVERHANG_REACH_MM    = 3.;
-constexpr double SMALL_OVERHANG_HEIGHT_MM   = 3.;
-
-json feature_advice(const FeatureReport& report)
+// The advice as get_model_features gives it; what the application's own checks need of it goes into advice.
+json advice_json(const FeatureReport& report, FeatureAdvice& advice)
 {
     const auto&                      p = report.params;
     std::vector<const ModelFeature*> cavities;
@@ -1440,22 +1631,17 @@ json feature_advice(const FeatureReport& report)
     };
     auto above_base = [&](double z) { return std::round((z - whole.min.z()) * 10.) / 10.; };
 
-    // An overhang the slicer would leave unsupported as too small is no reason to turn supports on:
-    // on the tolerance test 22 overhangs of half a square millimetre did, and the assistant then
-    // switched the slicer's own filter off to get supports under them.
-    auto too_small = [&](const ModelFeature& feature) {
-        const Vec3d size = feature.box.size();
-        if (std::max(size.x(), size.y()) > SMALL_OVERHANG_REACH_MM || size.z() >= SMALL_OVERHANG_HEIGHT_MM)
-            return false;
-        return feature.footprint.empty() ? std::min(size.x(), size.y()) <= 2. * SMALL_OVERHANG_LINE_WIDTHS * p.line_width :
-                                           offset_ex(feature.footprint, -float(scale_(SMALL_OVERHANG_LINE_WIDTHS * p.line_width))).empty();
-    };
-
+    json   holes = json::array();
+    size_t hole_count = 0;
     json   because = json::array(), inside = json::array(), touches = json::array();
-    size_t more = 0, small = 0;
+    size_t more = 0, small = 0, resting = 0;
     auto   reason  = [&](const ModelFeature& feature, json item) {
         item["feature"] = feature.id;
-        auto& list      = enclosed(feature) ? inside : because;
+        const bool hidden = enclosed(feature);
+        // Every reason, however many the report lists.
+        if (!hidden)
+            advice.because.push_back({feature.id, item.at("reason").get<std::string>()});
+        auto& list      = hidden ? inside : because;
         if (list.size() < MAX_ADVICE_ITEMS)
             list.push_back(std::move(item));
         else if (&list == &because)
@@ -1464,11 +1650,19 @@ json feature_advice(const FeatureReport& report)
     const double steepest_unsupported = 90. - p.support_angle;
     for (const auto& feature : report.features) {
         const auto& m = feature.measures;
-        if (feature.kind == "overhang" && m.value("needs_support", false) && m.value("bridged_percent", 0.) < BRIDGED_PERCENT) {
-            if (too_small(feature)) {
+        if (feature.kind == "horizontal_hole") {
+            ++hole_count;
+            if (holes.size() < MAX_ADVICE_ITEMS)
+                holes.push_back(feature.id);
+        }
+        if (feature.kind == "overhang" && m.contains("support_exemption")) {
+            if (m.at("support_exemption") == "small_overhang")
                 ++small;
-                continue;
-            }
+            else
+                ++resting;
+            continue;
+        }
+        if (feature.kind == "overhang" && m.value("needs_support", false) && m.value("bridged_percent", 0.) < BRIDGED_PERCENT) {
             reason(feature, {{"reason", "overhang_steeper_than_deg"}, {"value", m.at("angle_from_vertical_deg").at(1)}, {"limit", steepest_unsupported}});
             // Supports leave marks where they meet the part: on a large surface the user may care which one,
             // and has to be told which is which.
@@ -1489,12 +1683,19 @@ json feature_advice(const FeatureReport& report)
             reason(feature, {{"reason", "starts_in_mid_air"}});
     }
     json supports = {{"needed", !because.empty()}, {"because", std::move(because)}};
-    if (looks_like_test_piece(report.object_name))
+    advice.supports_needed = !advice.because.empty();
+    advice.test_piece      = looks_like_test_piece(report.object_name);
+    // Largest first, as the features are ordered.
+    for (const auto* cavity : cavities)
+        advice.cavities.push_back(cavity->id);
+    if (advice.test_piece)
         supports["test_piece"] = true;
     if (more > 0)
         supports["more_reasons"] = more;
     if (small > 0)
         supports["small_overhangs_not_counted"] = small;
+    if (resting > 0)
+        supports["narrow_ledges_not_counted"] = resting;
     if (!inside.empty())
         supports["not_counted_inside_cavities"] = std::move(inside);
     if (!touches.empty())
@@ -1527,15 +1728,16 @@ json feature_advice(const FeatureReport& report)
                 brim["decision"] = "add";
         }
     }
-    return {{"supports", std::move(supports)},
+    json result = {{"supports", std::move(supports)},
             {"brim", std::move(brim)},
             {"rules",
              "Fixed rules on the measures above, the same on every run. supports.needed: an overhang steeper than limit degrees from "
              "vertical that is not a bridge, a bridge longer than 10 mm, or an area that starts in mid-air; what lies inside an "
-             "enclosed cavity is not counted, because supports there cannot be removed, and neither is an overhang no wider than "
-             "five line widths, no longer than 3 mm and under 3 mm high, which the slicer's own support generation leaves out as "
-             "too small. block_inside: cavities to keep supports "
-             "out of when supports are on. touches: undersides of 50 mm2 or more that supports would mark, each with side, the "
+             "enclosed cavity is excluded because supports there cannot be removed. The layer outlines and support threshold "
+             "determine whether a ledge rests on the layer below. When support_remove_small_overhang is on, the support type "
+             "and default line width determine which small regions are skipped. "
+             "block_inside: cavities supports must stay out of, which the application sees to itself, with a support "
+             "blocker in each, whenever supports are turned on. touches: undersides of 50 mm2 or more that supports would mark, each with side, the "
              "third of the object its middle lies in seen from above (front is -Y, right is +X), and height_mm, how far above "
              "the object's base it starts and ends, and keep_clean, how it is kept free of marks: block_supports where it "
              "slopes and can print without them, turn_the_object where it is level and would print in the air. test_piece: the "
@@ -1543,8 +1745,80 @@ json feature_advice(const FeatureReport& report)
              "name says it tests what the printer can do, which such a piece shows only without supports. brim.decision: add = tall "
              "for its narrowest base; avoid = a brim would join parts that "
              "must stay separate; leave = keep the brim settings as they are."}};
+    if (hole_count)
+        result["design_notes"] = {{"round_horizontal_holes", hole_count},
+                                  {"features", std::move(holes)},
+                                  {"suggestion", "Round horizontal holes can sag at the top. For a new design, consider a teardrop roof "
+                                                 "if the fit allows. This note alone is no reason to enable supports."}};
+    return result;
 }
 } // namespace
+
+FeatureAdvice feature_advice(const FeatureReport& report)
+{
+    FeatureAdvice advice;
+    advice.json = advice_json(report, advice);
+    return advice;
+}
+
+json design_feature_feedback(const FeatureReport& report, size_t limit)
+{
+    limit = std::min<size_t>(limit, 12);
+    // Keep the slicer's exclusions for supported ledges, short bridges and enclosed cavities.
+    // A round horizontal hole is a design note, never by itself a reason to require supports.
+    const auto            advice = feature_advice(report);
+    std::set<std::string> support_reasons;
+    for (const auto& reason : advice.because)
+        support_reasons.insert(reason.feature);
+    constexpr std::array<const char*, 8> priority = {
+        "floating", "fine_detail", "thin_wall", "narrow_gap", "bridge", "overhang", "thin_plate", "horizontal_hole"};
+    std::array<std::vector<const ModelFeature*>, priority.size()> groups;
+    json   counts = json::object(), issues = json::array();
+    size_t total = 0;
+    for (const auto& f : report.features) {
+        const auto kind = std::find(priority.begin(), priority.end(), f.kind);
+        if (kind == priority.end())
+            continue;
+        if ((f.kind == "floating" || f.kind == "bridge" || f.kind == "overhang") && !support_reasons.count(f.id))
+            continue;
+        ++total;
+        counts[f.kind] = counts.value(f.kind, size_t(0)) + 1;
+        auto& group = groups[size_t(kind - priority.begin())];
+        if (group.size() < limit)
+            group.push_back(&f);
+    }
+
+    // Features are already largest first within a kind. Give different problems a turn
+    // before repeating any one of them, so a row of fins cannot hide an unsupported roof.
+    for (size_t i = 0; i < limit && issues.size() < std::min(total, limit); ++i)
+        for (const auto& group : groups) {
+            if (i >= group.size() || issues.size() >= limit)
+                continue;
+            const auto& f = *group[i];
+            json item = {{"id", f.id},
+                         {"kind", f.kind},
+                         {"box_min_mm", vec(f.box.min)},
+                         {"box_max_mm", vec(f.box.max)},
+                         {"size_mm", vec(f.box.size())}};
+            // A detector's width bound is not an exact measurement. The box spans the
+            // affected region, which may be curved or tilted relative to its thin axis.
+            for (const char* key : {"narrower_than_mm", "largest_area_mm2", "layers", "span_mm", "area_mm2", "thinnest_mm",
+                                    "shell_layers", "diameter_mm", "depth_mm", "axis"})
+                if (f.measures.contains(key))
+                    item[key] = f.measures.at(key);
+            if (f.kind == "bridge")
+                item["span_limit_mm"] = SUPPORT_BRIDGE_SPAN_MM;
+            else if (f.kind == "overhang") {
+                item["min_angle_deg_from_horizontal"] = round_to(90. - f.measures.at("angle_from_vertical_deg").at(1).get<double>(), 0.1);
+                item["support_threshold_angle_deg_from_horizontal"] = report.params.support_angle;
+            } else if (f.kind == "horizontal_hole")
+                item["design_note"] = "The roof may sag. Consider a teardrop roof if the fit allows.";
+            issues.push_back(std::move(item));
+        }
+    const auto omitted = total - issues.size();
+    return {{"coordinates", "print_xyz_mm"}, {"supports_needed", advice.supports_needed}, {"counts", std::move(counts)},
+            {"issues", std::move(issues)}, {"omitted", omitted}};
+}
 
 json feature_report_json(const FeatureReport& report, const std::vector<std::string>& kinds, size_t limit)
 {
@@ -1553,9 +1827,27 @@ json feature_report_json(const FeatureReport& report, const std::vector<std::str
             throw std::runtime_error("Unknown feature kind: " + kind + ".");
     json features = json::array(), counts = json::object(), defined = json::object();
     size_t omitted = 0;
+    const auto wanted = [&kinds](const ModelFeature& feature) {
+        return kinds.empty() || std::find(kinds.begin(), kinds.end(), feature.kind) != kinds.end();
+    };
+    // A report stays in the conversation and is sent again with every later call. When the kinds
+    // asked for hold more features than one report may list, every kind lists fewer of its largest.
+    std::map<std::string, size_t> totals;
+    for (const auto& feature : report.features)
+        if (wanted(feature))
+            ++totals[feature.kind];
+    const auto listed = [&totals](size_t per_kind) {
+        size_t sum = 0;
+        for (const auto& [kind, count] : totals)
+            sum += std::min(count, per_kind);
+        return sum;
+    };
+    const size_t asked = limit;
+    while (limit > 1 && listed(limit) > MAX_LISTED_FEATURES)
+        --limit;
     std::map<std::string, size_t> shown;
     for (const auto& feature : report.features) {
-        if (!kinds.empty() && std::find(kinds.begin(), kinds.end(), feature.kind) == kinds.end())
+        if (!wanted(feature))
             continue;
         counts[feature.kind] = counts.value(feature.kind, 0) + 1;
         defined[feature.kind] = definitions().at(feature.kind);
@@ -1571,21 +1863,32 @@ json feature_report_json(const FeatureReport& report, const std::vector<std::str
         features.push_back(std::move(item));
     }
     const auto& p = report.params;
-    return {{"object_id", report.object_id},
-            {"instance_id", report.instance_id},
+    json result = {{"object_id", report.object_id},
+                   {"instance_id", report.instance_id},
             {"detected_with",
              {{"layer_height_mm", p.layer_height},
               {"outer_wall_line_width_mm", round_to(p.line_width, 0.001)},
               {"nozzle_diameter_mm", p.nozzle_diameter},
               {"support_threshold_angle_deg", p.support_angle},
+              {"line_width_mm", round_to(p.support_width, 0.001)},
+              {"tree_support", p.tree_support},
+              {"support_remove_small_overhang", p.remove_small_overhangs},
               {"shell_layers", p.shell_layers}}},
+            {"triangles", report.triangles},
             {"counts", counts},
             {"features", features},
             {"omitted", omitted},
             // From every feature, whichever kinds were asked for and however many are listed.
-            {"advice", feature_advice(report)},
+            {"advice", feature_advice(report).json},
             {"definitions", defined},
             {"coordinates", "World millimetres, like get_model_context."}};
+    if (limit < asked)
+        result["listed_per_kind"] = {{"listed", limit},
+                                     {"asked", asked},
+                                     {"note", "A report lists at most " + std::to_string(MAX_LISTED_FEATURES) +
+                                                  " features, so each kind shows fewer of its largest. Ask for fewer kinds to see more "
+                                                  "of each; counts and advice cover every feature."}};
+    return result;
 }
 
 namespace {
@@ -1781,42 +2084,41 @@ std::vector<const ModelFeature*> with_adjoining_overhangs(const FeatureReport& r
     }
     return features;
 }
-} // namespace
-
-std::vector<FeatureSlab> supported_undersides(const FeatureReport& report, const std::vector<const ModelFeature*>& features)
+// Cache the layer differences across features. The outline of a detected face only tells us where to
+// look. Its bounding box cannot distinguish a long lip along a wall from a thin arm sticking out.
+struct OverhangLayer
 {
-    const auto&              layers = report.solid;
-    std::vector<FeatureSlab> result;
+    bool                     known = false;
+    ExPolygons               pieces;
+    std::vector<BoundingBox> boxes;
+    std::vector<char>        taken;
+};
+
+using OverhangRegions = std::map<int, ExPolygons>;
+
+OverhangRegions find_undersides(const FeatureReport& report, const std::vector<const ModelFeature*>& features,
+                                 std::vector<OverhangLayer>& found)
+{
+    const auto& layers = report.solid;
     if (layers.size() < 2 || features.empty())
-        return result;
-    // The supports' own test (TreeSupport::detect_overhangs, PrintObjectSupportMaterial): a
-    // layer overhangs where it reaches past the layer below by more than the threshold allows.
-    const double angle = report.params.support_angle > EPSILON ? report.params.support_angle + 1. : 30.;
-    const float  touch = float(scale_(report.params.line_width));
-    struct Found
-    {
-        bool                     known = false;
-        ExPolygons               pieces;
-        std::vector<BoundingBox> boxes;
-        std::vector<char>        taken;
-    };
-    std::vector<Found> found(layers.size());
-    const auto overhangs = [&](size_t i) -> Found& {
+        return {};
+    const auto& p = report.params;
+    const double angle = std::min(p.support_angle > EPSILON ? p.support_angle + 1. : 30., 89.) * PI / 180.;
+    const float touch = float(scale_(p.support_width));
+    const auto overhangs = [&](size_t i) -> OverhangLayer& {
         auto& layer = found[i];
         if (!layer.known) {
             layer.known = true;
-            if (i > 0) {
-                const double reach = (layers[i - 1].z_hi - layers[i - 1].z_lo) / std::tan(angle * PI / 180.);
-                layer.pieces       = diff_ex(layers[i].shape, offset_ex(layers[i - 1].shape, float(scale_(reach))));
-            }
+            const auto& below = layers[i - 1];
+            const float reach = float(scale_((below.z_hi - below.z_lo) / std::tan(angle)));
+            layer.pieces = diff_ex(layers[i].shape, offset_ex(below.shape, reach, ClipperLib::jtSquare, 0.));
             for (const auto& piece : layer.pieces)
                 layer.boxes.push_back(get_extents(piece));
             layer.taken.assign(layer.pieces.size(), 0);
         }
         return layer;
     };
-    // The pieces under the features, then every piece that touches one already taken in the
-    // layer above or below, as the supports group overhangs into one area to hold up.
+    // Start with pieces under the features, then follow pieces touching in the next or previous layer.
     std::vector<std::pair<size_t, size_t>> queue;
     const auto take = [&](size_t i, const ExPolygons& shape, const BoundingBox& box) {
         auto& layer = overhangs(i);
@@ -1845,14 +2147,82 @@ std::vector<FeatureSlab> supported_undersides(const FeatureReport& report, const
         if (i + 1 < layers.size())
             take(i + 1, shape, box);
     }
-    for (size_t i = 1; i < layers.size(); ++i) {
-        ExPolygons pieces;
-        for (size_t k = 0; k < found[i].pieces.size(); ++k)
-            if (found[i].taken[k])
-                pieces.push_back(found[i].pieces[k]);
-        if (!pieces.empty())
-            result.push_back({layers[i].z_lo, layers[i].z_hi, std::move(pieces)});
+    OverhangRegions result;
+    // Keep the slicer's polygon order within a layer when two clusters meet.
+    std::sort(queue.begin(), queue.end());
+    for (const auto& [i, k] : queue) {
+        result[int(i)].push_back(found[i].pieces[k]);
+        found[i].taken[k] = false;
     }
+    return result;
+}
+
+bool small_overhang(const FeatureReport& report, const OverhangRegions& regions)
+{
+    const auto& p = report.params;
+    if (!p.remove_small_overhangs || regions.empty())
+        return false;
+    const float width = float(scale_(p.support_width));
+    const auto outline = [&](int i) -> const ExPolygons& { return report.solid[i].shape; };
+    for (const auto& [i, pieces] : regions) {
+        // Preserve cantilevers and islands. Measure reach away from the support beneath the piece,
+        // never length along its edge. Floating islands are also reported independently.
+        const auto& below = outline(i - 1);
+        if (!diff_ex(pieces, offset_ex(below, float(scale_(3.)) + width)).empty())
+            return false;
+    }
+    if (p.tree_support)
+        return TreeSupport::only_small_overhangs(regions, width, outline);
+
+    // Normal supports expand the candidate back to the full unsupported area before the
+    // opening and two-line-width test in SupportMaterial.cpp.
+    ExPolygons merged;
+    for (const auto& [i, pieces] : regions) {
+        const auto& below = report.solid[i - 1];
+        const double angle = std::min(p.support_angle + 1., 89.) * PI / 180.;
+        const float reach = float(scale_((below.z_hi - below.z_lo) / std::tan(angle)));
+        auto full = diff_ex(intersection_ex(offset_ex(pieces, reach, ClipperLib::jtSquare, 0.), outline(i)), below.shape);
+        append(merged, offset_ex(full, width));
+    }
+    const auto opened = offset_ex(union_ex(merged), -width);
+    if (opened.empty())
+        return true;
+    const auto size = get_extents(opened).size();
+    return size.x() < 2. * width || size.y() < 2. * width;
+}
+
+// Do the polygon work once on the detection worker. Risk cards and tool calls read the same result.
+void mark_filtered_overhangs(FeatureReport& report, const std::function<void()>& cancel)
+{
+    if (report.solid.size() < 2)
+        return;
+    std::vector<OverhangLayer> found(report.solid.size());
+    const auto& p = report.params;
+    for (auto& feature : report.features) {
+        auto& m = feature.measures;
+        if (feature.kind != "overhang" || !m.value("needs_support", false) || m.value("bridged_percent", 0.) >= BRIDGED_PERCENT ||
+            feature.footprint.empty())
+            continue;
+        cancel();
+        const auto regions = find_undersides(report, {&feature}, found);
+        if (regions.empty() && feature.box.size().z() <= p.layer_height + EPSILON)
+            m["support_exemption"] = "rests_on_layer_below";
+        else if (small_overhang(report, regions))
+            m["support_exemption"] = "small_overhang";
+        else
+            continue;
+        m["needs_support"] = false;
+    }
+}
+} // namespace
+
+std::vector<FeatureSlab> supported_undersides(const FeatureReport& report, const std::vector<const ModelFeature*>& features)
+{
+    std::vector<OverhangLayer> found(report.solid.size());
+    std::vector<FeatureSlab> result;
+    auto regions = find_undersides(report, features, found);
+    for (auto& [i, pieces] : regions)
+        result.push_back({report.solid[i].z_lo, report.solid[i].z_hi, std::move(pieces)});
     return result;
 }
 
@@ -2164,9 +2534,15 @@ bool looks_like_test_piece(const std::string& name)
     for (auto& c : lower)
         if (static_cast<unsigned char>(c) < 0x80)
             c = char(std::tolower(static_cast<unsigned char>(c)));
+    // A test piece suppresses ordinary overhang warnings. Keep token starts,
+    // camelCase and the common FDMTest name, but don't match "latest.stl".
+    for (size_t i = lower.find("test"); i != std::string::npos; i = lower.find("test", i + 4))
+        if (i == 0 || lower[i - 1] < 'a' || lower[i - 1] > 'z' ||
+            (name[i] == 'T' && name[i - 1] >= 'a' && name[i - 1] <= 'z'))
+            return true;
     // The last seven are the Chinese for test, calibration (two words), overhang,
     // bridging, tolerance and stringing, as UTF-8 bytes.
-    for (const char* word : {"test", "calib", "benchmark", "benchy", "torture", "tolerance", "overhang", "bridging", "stringing",
+    for (const char* word : {"fdmtest", "calib", "benchmark", "benchy", "torture", "tolerance", "overhang", "bridging", "stringing",
                              "retraction", "\xE6\xB5\x8B\xE8\xAF\x95", "\xE6\xA0\xA1\xE5\x87\x86", "\xE6\xA0\x87\xE5\xAE\x9A",
                              "\xE6\x82\xAC\xE5\x9E\x82", "\xE6\xA1\xA5\xE6\x8E\xA5", "\xE5\x85\xAC\xE5\xB7\xAE",
                              "\xE6\x8B\x89\xE4\xB8\x9D"})

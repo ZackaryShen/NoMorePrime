@@ -69,7 +69,9 @@ The prompt tells the model to inspect actual state, use discovered schemas, keep
 
 ### Thread ownership
 
-Network I/O runs asynchronously. Reading live application state, dispatching tools and committing changes happen on the UI thread. Geometry preparation also currently runs there, with a busy cursor for model operations. Large edits can therefore temporarily occupy the interface; heavy automatic geometry operations have a 500,000-triangle guard.
+Network I/O runs asynchronously. Reading live application state, dispatching tools and committing changes happen on the UI thread. For Simplify, Boolean and Cut, `AIEditMeshWork` sends immutable meshes and transforms to a worker. For a plane cut, `Cut::prepare_plane` splits each solid part and centers the requested halves with their convex hulls. The UI thread verifies the project and source meshes before `Cut::perform_with_plane` creates the objects, transfers modifiers and assigns IDs. The shared ID counter remains on the UI thread. All three tools and text accept up to 5,000,000 input triangles. Showing a new mesh of two million triangles still occupies the interface for a second or two. Feature detection does not run there: it works on a copy of the model on a worker thread, for a tool call, for the printability check of a generated design and for the application's own warnings before printing, and reads objects of up to 5,000,000 triangles. OpenSCAD runs as a separate process, once for each part of a design.
+
+The detection worker classifies small overhangs from actual layer outlines. It shares the tree support generator's cluster and size checks. The feature cache includes the profile's default line width, support family and small-overhang setting. The panel, print-risk check and generated model check all read the same support verdict. Round horizontal holes are also listed in `design_notes`, independently of that verdict.
 
 Stopping a request cancels network work and prevents unfinished calls from executing. Already completed preview steps remain available to inspect, accept, dismiss or continue in another message. A synchronous tool already running on the UI thread is not interrupted mid-operation.
 
@@ -222,8 +224,8 @@ Image text, settings and tool-returned G-code are described to the model as untr
 | Limit | Current value |
 | --- | --- |
 | User prompt | 8,000 UTF-8 bytes per message |
-| Model rounds | 32 per user turn |
-| Tool calls | Up to 8 per model response; executed sequentially |
+| Model rounds | 64 per user turn |
+| Tool calls | Up to 16 per model response; executed sequentially. The prompt asks for calls that do not need each other's results in one response |
 | Requested output budget | `max_tokens: 4096` for OpenRouter/Anthropic; `16384` for BigModel/DeepSeek to leave room for reasoning |
 | History | New turns stop at 450 stored messages; request builder caps history at 512 |
 | Serialized request / streamed response | 32 MiB / 2 MiB |
@@ -233,7 +235,7 @@ Image text, settings and tool-returned G-code are described to the model as untr
 | Height query | Default radius 0.5 mm, maximum 20 mm; default 20 and maximum 80 sampled moves |
 | Imported proposal | 64 KiB |
 
-When a turn reaches its work limit, completed preview changes remain available. The user can continue in another message, accept the result or dismiss it.
+When a turn reaches its work limit, completed preview changes remain available. The card that says so has a Continue button, which resumes the turn where it stopped without a new message, so the reply language stays as the user's last message set it; edits the user made meanwhile end the preview and are told to the model first, as for a new message. The user can also send another message, accept the result or dismiss it. The limit was 32 rounds and 8 calls per response until a model that built eight parts and placed and coloured them one call at a time used 36 tool calls on one message.
 
 ## UI integration and rendering
 

@@ -1,0 +1,165 @@
+[
+  {
+    "calls": [
+      {
+        "name": "generate_model",
+        "arguments": {
+          "object_id": "",
+          "name": "Gauge",
+          "code": "width=18; cube([width,10,4]);",
+          "design": {
+            "parts": [
+              {
+                "part": "",
+                "size_mm": [
+                  20,
+                  10,
+                  4
+                ]
+              }
+            ]
+          }
+        }
+      },
+      {
+        "name": "generate_model",
+        "arguments": {
+          "object_id": "",
+          "name": "Gauge",
+          "code": "cube([20,10,4]);",
+          "design": {
+            "parts": [
+              {
+                "part": "",
+                "size_mm": [
+                  20,
+                  10,
+                  4
+                ]
+              }
+            ]
+          }
+        }
+      },
+      {
+        "name": "generate_model",
+        "arguments": {
+          "object_id": "",
+          "name": "Gauge",
+          "code": "cube([20,10,4]);",
+          "design": {
+            "parts": [
+              {
+                "part": "",
+                "size_mm": [
+                  20,
+                  10,
+                  4
+                ]
+              }
+            ]
+          }
+        }
+      },
+      {
+        "name": "repair_model",
+        "arguments": {
+          "edits": [
+            {
+              "old": "width=18",
+              "new": "width=20"
+            }
+          ]
+        }
+      },
+      {
+        "discard": "last"
+      }
+    ]
+  },
+  {
+    "calls": [
+      {
+        "name": "generate_model",
+        "arguments": {
+          "object_id": "",
+          "name": "Gauge",
+          "code": "width=18; cube([width,10,4]);",
+          "design": {
+            "parts": [
+              {
+                "part": "",
+                "size_mm": [
+                  20,
+                  10,
+                  4
+                ]
+              }
+            ]
+          }
+        }
+      },
+      {
+        "name": "repair_model",
+        "arguments": {
+          "edits": [
+            {
+              "old": "width=18",
+              "new": "width=9*2"
+            }
+          ]
+        }
+      },
+      {
+        "name": "propose_model_operation",
+        "arguments": {
+          "context_id": "$model",
+          "object_id": "",
+          "volume_id": "",
+          "operation": "add_primitive",
+          "parameters": {
+            "shape": "cylinder",
+            "size_mm": [
+              20,
+              20,
+              10
+            ],
+            "name": "Unexpected",
+            "type": "part"
+          }
+        }
+      },
+      {
+        "name": "get_model_context",
+        "arguments": {}
+      }
+    ]
+  },
+  {
+    "calls": [
+      {
+        "name": "generate_model",
+        "arguments": {
+          "object_id": "",
+          "name": "Gauge",
+          "code": "cube([20,10,4]);",
+          "design": {
+            "parts": [
+              {
+                "part": "",
+                "size_mm": [
+                  20,
+                  10,
+                  4
+                ]
+              }
+            ]
+          }
+        }
+      },
+      {
+        "discard": "last"
+      }
+    ]
+  }
+]

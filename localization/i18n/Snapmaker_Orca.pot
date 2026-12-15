@@ -16256,15 +16256,6 @@ msgstr ""
 msgid "Pressure advance value when ramming"
 msgstr ""
 
-msgid "Ramming line width ratio"
-msgstr ""
-
-msgid "Enable change pressure advance when wiping"
-msgstr ""
-
-msgid "Pressure advance value when ramming"
-msgstr ""
-
 msgid "Z hop when moving to tower"
 msgstr ""
 
@@ -16305,7 +16296,7 @@ msgid "Bambu Studio is forked from PrusaSlicer by Prusa Research, which is from 
 msgstr ""
 
 msgid "Snapmaker Orca integrates some features from the 3D printing open-source community, with specific attributions provided in the code comments."
-msgstr "
+msgstr ""
 
 msgid "Snapmaker Orca is licensed under the GNU Affero General Public License, version 3."
 msgstr ""
@@ -16777,7 +16768,7 @@ msgstr ""
 
 #: src/slic3r/GUI/AIPrintAssistantDialog.cpp
 #, c-format
-msgid "Edits will change the shared preset \"%s\" and every object that uses it. You will not be asked again for this preset in this chat; each change still shows in the preview before you apply it."
+msgid "Edits will change the shared preset \"%s\" and every object that uses it. You can review each change in the preview before you apply it."
 msgstr ""
 
 #: src/slic3r/GUI/AIPrintAssistantDialog.cpp
@@ -17350,4 +17341,1648 @@ msgstr ""
 
 #: src/slic3r/GUI/AIPrintAssistantDialog.cpp
 msgid "Shown in the window."
+msgstr ""
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+#, c-format
+msgid "The assistant stopped after asking the model %d times for this message, the most one message may take, so that a model going round in circles cannot run up costs."
+msgstr ""
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "Its changes so far are in the preview: Apply changes keeps them and Dismiss removes them."
+msgstr ""
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "The assistant paused"
+msgstr ""
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "Continue"
+msgstr ""
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "Continue lets the assistant carry on where it stopped."
+msgstr ""
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "Edited a model's code"
+msgstr ""
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "Drag to make the assistant wider or narrower"
+msgstr ""
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+#, c-format
+msgid "Generating part %d of %d... %ds"
+msgstr ""
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "Checking printability..."
+msgstr ""
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "Printability check: prints without supports."
+msgstr ""
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "Printability check: needs supports as it is designed."
+msgstr ""
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+#, c-format
+msgid "Printability check: %d of %d parts need supports as they are designed."
+msgstr ""
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "The slicer laid it another way up than it was drawn, because it prints better so."
+msgstr ""
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+#, c-format
+msgid "%d parts"
+msgstr ""
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "removed"
+msgstr ""
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "unchanged"
+msgstr ""
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "laid another way up"
+msgstr ""
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "Each part is an object of its own on the plate, lying the way it prints. Ask for changes and the assistant rebuilds the design."
+msgstr ""
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "Toolpath conflict"
+msgstr ""
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+#, c-format
+msgid "The paths for %s and %s overlap at %.2f mm. Check this height in Preview, move them farther apart and slice again before printing."
+msgstr ""
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "Supports kept out of cavities"
+msgstr ""
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+#, c-format
+msgid "%s has a closed cavity. A support blocker keeps supports out of it, because supports inside could not be taken out."
+msgstr ""
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+#, c-format
+msgid "%s has %d closed cavities. Support blockers keep supports out of them, because supports inside could not be taken out."
+msgstr ""
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "The fix for this warning is shown when the assistant has finished."
+msgstr ""
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "Before you print"
+msgstr ""
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "Nothing is left to fix for this object."
+msgstr ""
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "The slicer checked this object against fixed rules, the same every time. Tick what to fix: it is shown as a preview first, which you can still dismiss."
+msgstr ""
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "Turn supports on for this object"
+msgstr ""
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "Areas of it start in mid-air: without supports they fall."
+msgstr ""
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "Overhangs are steeper than the profile's support angle: without supports they sag."
+msgstr ""
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "Bridges are longer than 10 mm: without supports they droop."
+msgstr ""
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "Keep supports out of closed cavities"
+msgstr ""
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "Supports are on and would grow inside a closed cavity, where they cannot be taken out. A support blocker in the cavity prevents that."
+msgstr ""
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "Show on the model"
+msgstr ""
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "There is no automatic fix for this: turn the object, cut it or make it smaller."
+msgstr ""
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "Not now"
+msgstr ""
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "Left as it is. The warning stays away while the object stays as it is."
+msgstr ""
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "The object changed since this card was made, so nothing was done. The slicer is checking it again."
+msgstr ""
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "This is taken care of already."
+msgstr ""
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+#, boost-format
+msgid "Supports are turned on for %1%, because parts of it would otherwise print in the air."
+msgstr ""
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "The slicer's fixed rules found places that cannot print without supports."
+msgstr ""
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "Done, as a preview. Apply keeps it; Dismiss removes it."
+msgstr ""
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "No longer needed."
+msgstr ""
+
+#: src/slic3r/GUI/AIModelTools.cpp
+#, boost-format
+msgid "%1% is %2% mm tall, more than the %3% mm this printer can print."
+msgstr ""
+
+#: src/slic3r/GUI/AIModelTools.cpp
+#, boost-format
+msgid "%1% is %2% mm tall, close to the %3% mm this printer can print. Tall prints wobble and come loose from the plate more easily. Check that the space below the bed is clear and the first layer sticks well."
+msgstr ""
+
+#: src/slic3r/GUI/AIModelTools.cpp
+#, boost-format
+msgid "%1% has areas that start in mid-air, and supports are off."
+msgstr ""
+
+#: src/slic3r/GUI/AIModelTools.cpp
+#, boost-format
+msgid "%1% has overhangs too steep to print in the air, and supports are off."
+msgstr ""
+
+#: src/slic3r/GUI/AIModelTools.cpp
+#, boost-format
+msgid "%1% has bridges too long to print in the air, and supports are off."
+msgstr ""
+
+#: src/slic3r/GUI/AIModelTools.cpp
+#, boost-format
+msgid "Supports would grow inside a closed cavity of %1%, where they cannot be taken out."
+msgstr ""
+
+#: src/slic3r/GUI/Plater.cpp
+msgid "Fix it"
+msgstr ""
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+#, c-format
+msgid "%d ledges are narrow enough to rest on the layer below and are not counted."
+msgstr ""
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "Round horizontal holes can sag at the top. For a new design, consider a teardrop roof if the fit allows."
+msgstr ""
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "Working on the mesh..."
+msgstr ""
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+#, c-format
+msgid "Working on the mesh... %ds"
+msgstr ""
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "Apply or dismiss the live preview before changing the provider or model."
+msgstr ""
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "The credential store was updated, but the assistant settings could not be saved."
+msgstr ""
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "The shared preset changed. The edit scope stayed the same."
+msgstr ""
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "Use automatic supports for this object"
+msgstr ""
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "Manual mode has no support enforcers. Confirm to use automatic supports, or choose Not now and paint supports manually."
+msgstr ""
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "Manual mode has no support enforcers."
+msgstr ""
+
+#: src/slic3r/GUI/AIModelTools.cpp
+msgid "%1% needs supports. Manual mode has no support enforcers."
+msgstr ""
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "Send generated design views to this model (requires image support)"
+msgstr ""
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "Design components"
+msgstr ""
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "Reference designs"
+msgstr ""
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "The model used its reply budget on reasoning. This request ran no tools. Retrying once with reasoning enabled and a larger reply budget."
+msgstr ""
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "Some design checks remain unverified. Review the model before printing."
+msgstr ""
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "Reply limit reached"
+msgstr ""
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "The design could not be verified. See the failed check in Activity."
+msgstr ""
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "Check internal dimensions and fit before printing."
+msgstr ""
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+#, c-format
+msgid "Assuming a centered lid, the smallest sampled gap is %.2f mm. Requested gap per side is %.2f mm."
+msgstr ""
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "Could not measure the seated lid. Check the fit in the assembled position."
+msgstr ""
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "Check the through openings. Their dimensions could not be verified."
+msgstr ""
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "Enable MCP"
+msgstr ""
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "Disable MCP"
+msgstr ""
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "Finish the pending assistant work or start a new chat before enabling MCP."
+msgstr ""
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "Allow one local agent running under your Windows account to read the open plate, model code, settings and G-code, generate models, preview changes and start slicing? The agent may send data to its provider. Enable only for a trusted agent. Hiding the assistant ends access."
+msgstr ""
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "Could not start MCP. Check whether another slicer window has MCP enabled."
+msgstr ""
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "Local agent (MCP)"
+msgstr ""
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "MCP enabled. Waiting for a local agent."
+msgstr ""
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "MCP disabled"
+msgstr ""
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "MCP connected"
+msgstr ""
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "Repaired the design draft"
+msgstr ""
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "Allow edits to this shared preset?"
+msgstr ""
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "The active preset has changed since the last confirmation."
+msgstr ""
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "Allow edits"
+msgstr ""
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "Decline"
+msgstr ""
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "The assistant settings could not be saved."
+msgstr ""
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "The selected provider is unavailable. Choose a provider in Assistant settings."
+msgstr ""
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "The local agent can keep working while settings are open. Disabling MCP ends access without undoing completed changes."
+msgstr ""
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "Add provider"
+msgstr ""
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "Provider name"
+msgstr ""
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "OpenAI-compatible base URL or full Chat Completions URL"
+msgstr ""
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "Model ID"
+msgstr ""
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "No API key needed"
+msgstr ""
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "Enabling MCP closes settings without saving provider changes."
+msgstr ""
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "Optional for local servers"
+msgstr ""
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "Endpoint changed. Re-enter the key if required."
+msgstr ""
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "New provider"
+msgstr ""
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "Remove this provider and its saved API key when you save settings?"
+msgstr ""
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "Remove provider"
+msgstr ""
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "Use an Alibaba Cloud Model Studio API key for Beijing."
+msgstr ""
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "Use a Moonshot AI API key for mainland China."
+msgstr ""
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "Check the API key in Settings."
+msgstr ""
+
+#: src/slic3r/GUI/AIMcpSetup.hpp
+msgid "Merge these rules into [mcp_servers.snapmaker-orca] in config.toml. Keep stricter rules in place."
+msgstr ""
+
+#: src/slic3r/GUI/AIMcpSetup.hpp
+msgid "Add these entries to permissions.ask in ~/.claude/settings.json. Keep your existing rules."
+msgstr ""
+
+#: src/slic3r/GUI/AIMcpSetup.hpp
+msgid "Merge the server and permissions into your Codex config.toml. Keep stricter rules in place."
+msgstr ""
+
+#: src/slic3r/GUI/AIMcpSetup.hpp
+msgid "Merge the server into your private Claude Code mcpServers. Copy permissions separately."
+msgstr ""
+
+#: src/slic3r/GUI/AIMcpSetup.hpp
+msgid "Show recommended permissions"
+msgstr ""
+
+#: src/slic3r/GUI/AIMcpSetup.hpp
+msgid "Copy permissions"
+msgstr ""
+
+#: src/slic3r/GUI/AIMcpSetup.hpp
+msgid "Recommended permissions"
+msgstr ""
+
+#: src/slic3r/GUI/AIMcpSetup.hpp
+msgid "These rules request approval for sensitive actions. Your client's settings and mode affect when it asks."
+msgstr ""
+
+#: src/slic3r/GUI/AIMcpSetup.hpp
+msgid "Permissions copied. Merge them with your existing rules and reload the client."
+msgstr ""
+
+#: src/slic3r/GUI/AIMcpSetup.hpp
+msgid "The installer registers the server only. You can review and merge the recommended permissions afterward."
+msgstr ""
+
+#: src/slic3r/GUI/AIMcpSetup.hpp
+msgid "Server registered. Review and merge these rules. Reload the client and enable MCP in Assistant settings."
+msgstr ""
+
+#: src/slic3r/GUI/AIMcpSetup.hpp
+msgid "Merge this server into mcp.servers in opencode.json."
+msgstr ""
+
+#: src/slic3r/GUI/AIMcpSetup.hpp
+msgid "Merge this server into mcp in opencode.json."
+msgstr ""
+
+#: src/slic3r/GUI/AIMcpSetup.hpp
+msgid "Add this plugin entry to the DeepSeek Harness YAML configuration."
+msgstr ""
+
+#: src/slic3r/GUI/AIMcpSetup.hpp
+msgid "Merge this server into servers in your VS Code user mcp.json."
+msgstr ""
+
+#: src/slic3r/GUI/AIMcpSetup.hpp
+msgid "Merge this entry into your client's mcpServers object."
+msgstr ""
+
+#: src/slic3r/GUI/AIMcpSetup.hpp
+msgid "HTTP is no longer enabled. Reopen setup after enabling HTTP."
+msgstr ""
+
+#: src/slic3r/GUI/AIMcpSetup.hpp
+msgid "The MCP installation is incomplete. Check snapmaker-orca-mcp.exe and tools.json beside the slicer executable."
+msgstr ""
+
+#: src/slic3r/GUI/AIMcpSetup.hpp
+msgid "Treat copied HTTP settings as a secret. They grant access while HTTP is enabled."
+msgstr ""
+
+#: src/slic3r/GUI/AIMcpSetup.hpp
+msgid "Enable MCP in Assistant settings to grant access. Automatic startup still requires your approval."
+msgstr ""
+
+#: src/slic3r/GUI/AIMcpSetup.hpp
+msgid "Copy the configuration including its access token to the clipboard?"
+msgstr ""
+
+#: src/slic3r/GUI/AIMcpSetup.hpp
+msgid "Copy HTTP configuration"
+msgstr ""
+
+#: src/slic3r/GUI/AIMcpSetup.hpp
+msgid "Could not copy to the clipboard. Try again."
+msgstr ""
+
+#: src/slic3r/GUI/AIMcpSetup.hpp
+msgid "Copied with the access token. Keep it private and clear the clipboard after use."
+msgstr ""
+
+#: src/slic3r/GUI/AIMcpSetup.hpp
+msgid "Configuration copied. Merge it with your existing settings and reload the client."
+msgstr ""
+
+#: src/slic3r/GUI/AIMcpSetup.hpp
+msgid "Registering the server with the client…"
+msgstr ""
+
+#: src/slic3r/GUI/AIMcpSetup.hpp
+msgid "Checking existing Codex registrations…"
+msgstr ""
+
+#: src/slic3r/GUI/AIMcpSetup.hpp
+msgid "Codex already has a snapmaker-orca entry. To change its path or launch options, use Copy configuration, update that entry and restart Codex."
+msgstr ""
+
+#: src/slic3r/GUI/AIMcpSetup.hpp
+msgid "Could not verify the Codex server list. No changes were made. Use Copy configuration."
+msgstr ""
+
+#: src/slic3r/GUI/AIMcpSetup.hpp
+msgid "Registration failed. Use Copy configuration to add or update the snapmaker-orca entry, then restart the client."
+msgstr ""
+
+#: src/slic3r/GUI/AIMcpSetup.hpp
+msgid "Could not start the client CLI. Check its installation or use Copy configuration."
+msgstr ""
+
+#: src/slic3r/GUI/AIMcpSetup.hpp
+msgid "The client executable was not found on PATH. Install its CLI or use Copy configuration."
+msgstr ""
+
+#: src/slic3r/GUI/AIMcpSetup.hpp
+msgid "Register snapmaker-orca for your user account across projects? Only proceed if you trust this client executable."
+msgstr ""
+
+#: src/slic3r/GUI/AIMcpSetup.hpp
+msgid "Install MCP server"
+msgstr ""
+
+#: src/slic3r/GUI/AIMcpSetup.hpp
+msgid "Set up MCP"
+msgstr ""
+
+#: src/slic3r/GUI/AIMcpSetup.hpp
+msgid "Client"
+msgstr ""
+
+#: src/slic3r/GUI/AIMcpSetup.hpp
+msgid "Generic JSON"
+msgstr ""
+
+#: src/slic3r/GUI/AIMcpSetup.hpp
+msgid "Transport"
+msgstr ""
+
+#: src/slic3r/GUI/AIMcpSetup.hpp
+msgid "Local process (stdio)"
+msgstr ""
+
+#: src/slic3r/GUI/AIMcpSetup.hpp
+msgid "Start the slicer on the first tool call"
+msgstr ""
+
+#: src/slic3r/GUI/AIMcpSetup.hpp
+msgid "Client configuration"
+msgstr ""
+
+#: src/slic3r/GUI/AIMcpSetup.hpp
+msgid "Copy configuration"
+msgstr ""
+
+#: src/slic3r/GUI/AIMcpSetup.hpp
+msgid "Install for this user…"
+msgstr ""
+
+#: src/slic3r/GUI/AIMcpSetup.hpp
+msgid "Reset HTTP token"
+msgstr ""
+
+#: src/slic3r/GUI/AIMcpSetup.hpp
+msgid "Reset the HTTP token and end this session? All HTTP clients will need a new configuration."
+msgstr ""
+
+#: src/slic3r/GUI/AIMcpSetup.hpp
+msgid "Assistant skill (optional)"
+msgstr ""
+
+#: src/slic3r/GUI/AIMcpSetup.hpp
+msgid "Add the snapmaker-orca folder to your client's skills directory or share its SKILL.md path with the agent."
+msgstr ""
+
+#: src/slic3r/GUI/AIMcpSetup.hpp
+msgid "The bundled snapmaker-orca skill is missing."
+msgstr ""
+
+#: src/slic3r/GUI/AIMcpSetup.hpp
+msgid "Open skill folder"
+msgstr ""
+
+#: src/slic3r/GUI/AIMcpSetup.hpp
+msgid "Copy skill path"
+msgstr ""
+
+#: src/slic3r/GUI/AIMcpSetup.hpp
+msgid "Could not open the skill folder. Try Copy skill path."
+msgstr ""
+
+#: src/slic3r/GUI/AIMcpSetup.hpp
+msgid "Skill path copied."
+msgstr ""
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "An agent started the slicer. Allow the next local agent under your Windows account to read the project and G-code, preview changes, generate models and slice? It may send data to its provider. Hide the assistant to disconnect."
+msgstr ""
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "The agent request expired. Enable MCP in settings to reconnect."
+msgstr ""
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "HTTP token removed. Enable HTTP again and update your clients."
+msgstr ""
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "MCP is off. Could not clear the HTTP token from system credentials."
+msgstr ""
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "Local HTTP"
+msgstr ""
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "Use authenticated HTTP on this computer instead of the default stdio connection."
+msgstr ""
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "Use a free loopback port. A new port requires updating your HTTP client."
+msgstr ""
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "Port"
+msgstr ""
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "Local HTTP grants access to clients with your saved token until you disable MCP. Keep the token private."
+msgstr ""
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "Could not start local HTTP. Check the MCP executable and the system credential store."
+msgstr ""
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "Starting local HTTP..."
+msgstr ""
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "Local HTTP stopped. Check the MCP adapter or choose another port."
+msgstr ""
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "HTTP enabled. Open settings to copy the agent configuration."
+msgstr ""
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "Share a rendered image of the current build plate with the local agent?"
+msgstr ""
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "Allow this local agent to run the following native action outside the assistant preview?"
+msgstr ""
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "Build plate"
+msgstr ""
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "Show a local rendering of this plate? No image will be sent to the AI provider."
+msgstr ""
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "Allow the assistant to perform this action outside the preview? Dismiss will not undo it."
+msgstr ""
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Tool permissions"
+msgstr ""
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "Permissions cannot be changed while an operation is in progress."
+msgstr ""
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Read-only"
+msgstr ""
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Search tools"
+msgstr ""
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Search by tool ID or description"
+msgstr ""
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Filter tools"
+msgstr ""
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "All tools"
+msgstr ""
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Custom rules"
+msgstr ""
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Tool description"
+msgstr ""
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Tool ID"
+msgstr ""
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Rule"
+msgstr ""
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Rule for selected tool"
+msgstr ""
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Use default"
+msgstr ""
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Block"
+msgstr ""
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Automatic"
+msgstr ""
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Blocked"
+msgstr ""
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Blocked by mode"
+msgstr ""
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Check target"
+msgstr ""
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Read access"
+msgstr ""
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Ask first"
+msgstr ""
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "No matching tools"
+msgstr ""
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Blocked tools"
+msgstr ""
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Select a tool"
+msgstr ""
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Related tool blocked"
+msgstr ""
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Read objects and print settings"
+msgstr ""
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Find print settings"
+msgstr ""
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Inspect the current slice"
+msgstr ""
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Slice the active plate"
+msgstr ""
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Search the printing knowledge base"
+msgstr ""
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Read part of the current G-code"
+msgstr ""
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Preview setting changes"
+msgstr ""
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Ask you to choose an option"
+msgstr ""
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Show steps in the slicer"
+msgstr ""
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Ask to switch the editing scope"
+msgstr ""
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Inspect models, parts and instances"
+msgstr ""
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "List available model operations"
+msgstr ""
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Preview model or color changes"
+msgstr ""
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Search local design examples"
+msgstr ""
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Find reusable design components"
+msgstr ""
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Build a model from OpenSCAD code"
+msgstr ""
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Correct a rejected design"
+msgstr ""
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Edit a generated model's code"
+msgstr ""
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Read a generated model's code"
+msgstr ""
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Inspect printable features"
+msgstr ""
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Check preview and draft status"
+msgstr ""
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Discard a rejected design draft"
+msgstr ""
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Search tools and model operations"
+msgstr ""
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Inspect a tool's parameters"
+msgstr ""
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Call another tool by name"
+msgstr ""
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "List actions for the selection"
+msgstr ""
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Run an action on the selection"
+msgstr ""
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Check workspace and preset status"
+msgstr ""
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Wait for the workspace to be ready"
+msgstr ""
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Read public interface preferences"
+msgstr ""
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Switch simple or advanced settings"
+msgstr ""
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Open preferences or preset export"
+msgstr ""
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Switch the process preset"
+msgstr ""
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Save a process or filament preset"
+msgstr ""
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Open the preset import dialog"
+msgstr ""
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Open the preset export dialog"
+msgstr ""
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Add a physical filament slot"
+msgstr ""
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Remove a physical filament slot"
+msgstr ""
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "List plates and their status"
+msgstr ""
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Read build plate settings"
+msgstr ""
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Slice and check the active plate"
+msgstr ""
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Read slice estimates and warnings"
+msgstr ""
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Read project settings"
+msgstr ""
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Open build plate settings"
+msgstr ""
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Change startup tips or splash screen"
+msgstr ""
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Preview centering an instance"
+msgstr ""
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Merge selected objects as parts"
+msgstr ""
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Toggle an object's printability"
+msgstr ""
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Replace a part from an STL file"
+msgstr ""
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Reload the selection from disk"
+msgstr ""
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Select objects, instances or parts"
+msgstr ""
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Switch the active plate"
+msgstr ""
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Add and activate a build plate"
+msgstr ""
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Copy a plate and its contents"
+msgstr ""
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Delete a build plate"
+msgstr ""
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Lock or unlock a build plate"
+msgstr ""
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Rename a build plate"
+msgstr ""
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Undo a workspace change"
+msgstr ""
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Redo a workspace change"
+msgstr ""
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Open the project picker"
+msgstr ""
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Import models from files"
+msgstr ""
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Save the project to a file"
+msgstr ""
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Export a model as STL"
+msgstr ""
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Switch tabs or camera direction"
+msgstr ""
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Read the slicer window state"
+msgstr ""
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Change the slicer window state"
+msgstr ""
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Share an image of the build plate"
+msgstr ""
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "List available presets"
+msgstr ""
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "List printers and nozzle sizes"
+msgstr ""
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Browse settings and values"
+msgstr ""
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "List setting categories"
+msgstr ""
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Read specific setting values"
+msgstr ""
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Preview requested settings"
+msgstr ""
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "List objects and instances by plate"
+msgstr ""
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "List physical and mixed filaments"
+msgstr ""
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Preview a filament mix"
+msgstr ""
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Preview a new basic shape"
+msgstr ""
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Preview adding a part"
+msgstr ""
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Preview changing a part's type"
+msgstr ""
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Preview text on an object"
+msgstr ""
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Preview renaming an object or part"
+msgstr ""
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Preview deleting an object or part"
+msgstr ""
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Preview placing instances on the bed"
+msgstr ""
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Preview mirroring a part or instance"
+msgstr ""
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Preview moving, rotating or scaling"
+msgstr ""
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Preview copies of an object"
+msgstr ""
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Preview restoring uniform layers"
+msgstr ""
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Cut a model or open the Cut tool"
+msgstr ""
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Split a model into parts or objects"
+msgstr ""
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Open the painting tool"
+msgstr ""
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Open the measurement tool"
+msgstr ""
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Open the mesh simplification tool"
+msgstr ""
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Open the mesh Boolean tool"
+msgstr ""
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Open the Lay on Face tool"
+msgstr ""
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Open the Brim Ears tool"
+msgstr ""
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Start mesh repair"
+msgstr ""
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Separate one object's instances"
+msgstr ""
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Scale an object to the build volume"
+msgstr ""
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Automatically orient an object"
+msgstr ""
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Arrange objects or fill the bed"
+msgstr ""
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Reset rules"
+msgstr ""
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Approve for me"
+msgstr ""
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Full access"
+msgstr ""
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Advanced tool permissions"
+msgstr ""
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Chat permissions"
+msgstr ""
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "MCP permissions"
+msgstr ""
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Tool rules"
+msgstr ""
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Required chat confirmations"
+msgstr ""
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Chat"
+msgstr ""
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "MCP"
+msgstr ""
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Block applies to both chat and MCP. Ask first applies only to chat. For MCP, the connected agent handles approvals. Orca will not ask again before individual commands."
+msgstr ""
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Remove all individual tool rules? The chat and MCP modes will stay the same."
+msgstr ""
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Inspect the project without making changes."
+msgstr ""
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Ask before making changes."
+msgstr ""
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Approve routine changes and ask about higher-risk actions."
+msgstr ""
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Skip routine prompts for one session. Required checks stay on."
+msgstr ""
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Interactive"
+msgstr ""
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Always ask"
+msgstr ""
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Depends on action"
+msgstr ""
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "Inspect and explain without changing the project"
+msgstr ""
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "Ask before changes"
+msgstr ""
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "Allow routine edits and ask before consequential changes"
+msgstr ""
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "Run permitted actions without routine prompts for this session"
+msgstr ""
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "Advanced tool permissions…"
+msgstr ""
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "Full access can delete objects, change shared settings and run workspace actions without asking. Your blocked tools and mandatory confirmations still apply."
+msgstr ""
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "Chat access ends when you start a new chat or hide the assistant."
+msgstr ""
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "MCP access applies to the next connection and ends on disconnect."
+msgstr ""
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "Enable full access?"
+msgstr ""
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "Send a rendered image of the current build plate to the AI provider?"
+msgstr ""
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "Allow this change to the shared preset?"
+msgstr ""
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "Allow this change to the project?"
+msgstr ""
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "This will replace an existing generated model."
+msgstr ""
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Agent-managed"
+msgstr ""
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "The connected agent decides when to ask you."
+msgstr ""
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "The connected agent handles approvals. Orca will not ask again before individual commands. The agent can change or delete project content and share project data. Only connect a trusted client."
+msgstr ""
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "MCP is read-only. An agent can still share project data with its provider."
+msgstr ""
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "The connected agent handles approvals. Orca will not ask again before individual commands."
+msgstr ""
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "MCP only"
+msgstr ""
+
+#: src/slic3r/GUI/AIToolPermissionsDialog.hpp
+msgid "Apply or dismiss the current MCP preview"
+msgstr ""
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "Permissions"
+msgstr ""
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "Model connection"
+msgstr ""
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "Key configured"
+msgstr ""
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "Replace key"
+msgstr ""
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "Remove key"
+msgstr ""
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "Remove this API key when you save settings?"
+msgstr ""
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "External agents"
+msgstr ""
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "MCP is off. Set up your client, then enable MCP to connect to the open project."
+msgstr ""
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "Leave this off to use a local process (stdio)."
+msgstr ""
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "Share rendered views with this model"
+msgstr ""
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "Requires image support. Photos you attach are sent separately."
+msgstr ""
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "Data sharing, billing and key storage"
+msgstr ""
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "Permission changes are saved separately from your model settings."
+msgstr ""
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "These actions close settings without saving provider changes."
+msgstr ""
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+#, c-format
+msgid "Plate %d"
+msgstr ""
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "No active plate"
+msgstr ""
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "Object selected"
+msgstr ""
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "Empty plate"
+msgstr ""
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "No single object selected"
+msgstr ""
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "Sliced"
+msgstr ""
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "Design a planter with drainage holes"
+msgstr ""
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "Use less filament on this object"
+msgstr ""
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "Reduce print time"
+msgstr ""
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "Explain the slice results"
+msgstr ""
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "Check for overhangs"
+msgstr ""
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "Add raised text to this object"
+msgstr ""
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "What would you like to make?"
+msgstr ""
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "What would you like to change?"
+msgstr ""
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "Object settings"
+msgstr ""
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "Settings scope"
+msgstr ""
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "Attach image"
+msgstr ""
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "Global changes affect the shared process preset."
+msgstr ""
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "Global changes affect the shared filament preset."
+msgstr ""
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "Full access allows destructive edits in this chat."
+msgstr ""
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "Read-only chat can inspect the project but cannot make changes."
+msgstr ""
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "Model and provider"
+msgstr ""
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+#, c-format
+msgid "%s via %s"
+msgstr ""
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "Set up in Settings"
+msgstr ""
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp src/slic3r/GUI/AIChatHistoryDialog.hpp
+msgid "Chat history"
+msgstr ""
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "Cancel edit"
+msgstr ""
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "Could not save this chat on the device. You can keep chatting, but recent messages may be lost when you leave."
+msgstr ""
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "Images are not saved in history. Attach them again to reuse this prompt."
+msgstr ""
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "Edit message"
+msgstr ""
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "Edit this message and send it as a new branch"
+msgstr ""
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "Resend"
+msgstr ""
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "Resend from here in a new branch using the current project"
+msgstr ""
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "Apply or dismiss the live preview before switching chats or resending a message."
+msgstr ""
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "Recent messages could not be saved. Continue anyway?"
+msgstr ""
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "Original images unavailable. Reattach them or edit the message before sending."
+msgstr ""
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "Editing a previous message. Sending keeps the original chat and starts a new branch."
+msgstr ""
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "Discard the unsent draft and open the selected chat?"
+msgstr ""
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "Chat reopened. The current project is unchanged. Earlier images and actions were not restored."
+msgstr ""
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+#, c-format
+msgid "Send this message and recent chat text to %s using %s? The original chat used %s with %s."
+msgstr ""
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "Different model or provider"
+msgstr ""
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "Generated a model and added it to the plate."
+msgstr ""
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "The design could not be verified."
+msgstr ""
+
+#: src/slic3r/GUI/AIChatHistoryDialog.hpp
+msgid "Image prompt"
+msgstr ""
+
+#: src/slic3r/GUI/AIChatHistoryDialog.hpp
+msgid "Search chats"
+msgstr ""
+
+#: src/slic3r/GUI/AIChatHistoryDialog.hpp
+msgid "Search messages, providers and models"
+msgstr ""
+
+#: src/slic3r/GUI/AIChatHistoryDialog.hpp
+msgid "Text saved locally"
+msgstr ""
+
+#: src/slic3r/GUI/AIChatHistoryDialog.hpp
+msgid "Only chat text is saved on this device. Images and project changes are not restored. Continuing uses the current project and provider."
+msgstr ""
+
+#: src/slic3r/GUI/AIChatHistoryDialog.hpp
+msgid "Current chat"
+msgstr ""
+
+#: src/slic3r/GUI/AIChatHistoryDialog.hpp
+msgid "No saved chats yet."
+msgstr ""
+
+#: src/slic3r/GUI/AIChatHistoryDialog.hpp
+msgid "No matching chats."
+msgstr ""
+
+#: src/slic3r/GUI/AIChatHistoryDialog.hpp
+msgid "Delete the current chat and start a new one? This cannot be undone."
+msgstr ""
+
+#: src/slic3r/GUI/AIChatHistoryDialog.hpp
+msgid "Delete this saved chat? This cannot be undone."
+msgstr ""
+
+#: src/slic3r/GUI/AIChatHistoryDialog.hpp
+msgid "Delete chat"
+msgstr ""
+
+#: src/slic3r/GUI/AIChatHistoryDialog.hpp
+msgid "Could not delete the saved chat."
+msgstr ""
+
+#: src/slic3r/GUI/AIChatHistoryDialog.hpp
+msgid "Could not load chat history."
+msgstr ""
+
+#: src/slic3r/GUI/AIPrintAssistantDialog.cpp
+msgid "Finish or cancel the message edit before changing the provider or model."
 msgstr ""

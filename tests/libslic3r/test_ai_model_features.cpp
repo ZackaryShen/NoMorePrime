@@ -2,12 +2,15 @@
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
 #include "libslic3r/AIModelFeatures.hpp"
 #include "libslic3r/AIModelTools.hpp"
+#include "libslic3r/AIPrintRisks.hpp"
 #include "libslic3r/ClipperUtils.hpp"
 #include "libslic3r/ExtrusionEntityCollection.hpp"
 #include "libslic3r/Layer.hpp"
 #include "libslic3r/MeshBoolean.hpp"
+#include <tuple>
 #include "libslic3r/Print.hpp"
 #include "libslic3r/TriangleMeshSlicer.hpp"
+#include <chrono>
 #include <cmath>
 #include <functional>
 #include <map>
@@ -126,11 +129,44 @@ AI::ModelFeature region(const ExPolygons& shape, double z0, double z1)
 bool same_area(const ExPolygons& a, const ExPolygons& b) { return diff_ex(a, b).empty() && diff_ex(b, a).empty(); }
 } // namespace
 
+TEST_CASE("Assistant design profile resolves the wall material, nozzle and effective widths", "[AIPrintAssistant][fast]")
+{
+    auto config = settings();
+    config.set_key_value("filament_type", new ConfigOptionStrings({"PLA", "PETG"}));
+    config.set_key_value("nozzle_diameter", new ConfigOptionFloats({0.4, 0.6}));
+    config.set_key_value("wall_filament", new ConfigOptionInt(1));
+    config.set_key_value("extruder", new ConfigOptionInt(0));
+    config.set_key_value("line_width", new ConfigOptionFloatOrPercent(110., true));
+    config.set_key_value("outer_wall_line_width", new ConfigOptionFloatOrPercent(0., false));
+    config.set_key_value("inner_wall_line_width", new ConfigOptionFloatOrPercent(120., true));
+    config.set_key_value("support_threshold_angle", new ConfigOptionInt(42));
+    const auto plate = AI::design_profile(config, 280.);
+    CHECK(plate.at("material") == "PLA");
+    CHECK(plate.at("printable_height_mm") == 280.);
+    CHECK(plate.at("support_threshold_angle_deg_from_horizontal") == 42.);
+    CHECK_THAT(plate.at("outer_wall_line_width_mm").get<double>(), WithinAbs(0.44, 1e-6));
+    CHECK_THAT(plate.at("min_wall_mm").get<double>(), WithinAbs(1.44, 1e-6));
+
+    config.set_key_value("extruder", new ConfigOptionInt(2));
+    config.set_key_value("layer_height", new ConfigOptionFloat(0.3));
+    const auto part = AI::design_profile(config, 280.);
+    CHECK(part.at("material") == "PETG");
+    CHECK(part.at("wall_filament") == 2);
+    CHECK_THAT(part.at("nozzle_diameter_mm").get<double>(), WithinAbs(0.6, 1e-6));
+    CHECK_THAT(part.at("layer_height_mm").get<double>(), WithinAbs(0.3, 1e-6));
+    CHECK_THAT(part.at("outer_wall_line_width_mm").get<double>(), WithinAbs(0.66, 1e-6));
+    CHECK_THAT(part.at("inner_wall_line_width_mm").get<double>(), WithinAbs(0.72, 1e-6));
+    CHECK_THAT(part.at("min_wall_mm").get<double>(), WithinAbs(2.16, 1e-6));
+    config.set_key_value("extruder", new ConfigOptionInt(3));
+    CHECK(AI::design_profile(config, 280.).at("material").is_null());
+}
+
 TEST_CASE("Assistant features of a plain cube", "[AIPrintAssistant][fast]")
 {
     Fixture f;
     f.add(box(20, 20, 20));
     const auto report = f.detect();
+    CHECK(AI::design_feature_feedback(report).at("issues").empty());
     for (const auto* kind : {"overhang", "bridge", "floating", "thin_wall", "fine_detail", "small_section", "thin_plate", "vertical_hole",
                              "cavity", "narrow_gap", "curved_surface", "shallow_slope", "horizontal_hole"}) {
         INFO(kind);
@@ -149,6 +185,43 @@ TEST_CASE("Assistant features of a plain cube", "[AIPrintAssistant][fast]")
     CHECK_THAT(bed[0]->measures["area_mm2"].get<double>(), WithinAbs(400., 1.));
     CHECK_THAT(bed[0]->measures["height_to_base"].get<double>(), WithinAbs(1., 0.01));
     CHECK(bed[0]->measures["sharp_corners"] == 4);
+}
+
+TEST_CASE("Assistant design feedback prioritizes different problems and bounds repeated details", "[AIPrintAssistant][fast]")
+{
+    AI::FeatureReport report;
+    auto add = [&](const std::string& kind, json measures) {
+        AI::ModelFeature f;
+        f.kind     = kind;
+        f.id       = kind + "-" + std::to_string(report.features.size() + 1);
+        f.box      = BoundingBoxf3(Vec3d(-4., 7., 8.), Vec3d(9., 7.5, 12.));
+        f.measures = std::move(measures);
+        report.features.push_back(std::move(f));
+    };
+    for (size_t i = 0; i < 15; ++i)
+        add("thin_wall", {{"narrower_than_mm", 0.9}});
+    add("bridge", {{"span_mm", 10.}});
+    add("bridge", {{"span_mm", 14.}});
+    add("overhang", {{"needs_support", true}, {"support_exemption", "small_overhang"}});
+    add("overhang", {{"needs_support", true}, {"angle_from_vertical_deg", {70., 80.}}});
+    const auto feedback = AI::design_feature_feedback(report, 3);
+    CHECK(feedback.at("coordinates") == "print_xyz_mm");
+    CHECK(feedback.at("counts").at("thin_wall") == 15);
+    CHECK(feedback.at("counts").at("bridge") == 1);
+    CHECK(feedback.at("counts").at("overhang") == 1);
+    CHECK(feedback.at("omitted") == 14);
+    const auto& issues = feedback.at("issues");
+    REQUIRE(issues.size() == 3);
+    CHECK(issues.at(0).at("kind") == "thin_wall");
+    CHECK(issues.at(0).at("box_min_mm") == json({-4., 7., 8.}));
+    CHECK(issues.at(0).at("size_mm") == json({13., 0.5, 4.}));
+    CHECK(issues.at(0).at("narrower_than_mm") == 0.9);
+    CHECK(issues.at(1).at("span_mm") == 14.);
+    CHECK(issues.at(1).at("span_limit_mm") == 10.);
+    CHECK(issues.at(2).at("min_angle_deg_from_horizontal") == 10.);
+    CHECK(issues.at(2).at("support_threshold_angle_deg_from_horizontal") == report.params.support_angle);
+    CHECK(AI::design_feature_feedback(report, 0).at("omitted") == 17);
+    CHECK(AI::design_feature_feedback(report, 999).at("issues").size() == 12);
 }
 
 TEST_CASE("Assistant grades overhangs and finds bridges and floating areas", "[AIPrintAssistant][fast]")
@@ -196,6 +269,10 @@ TEST_CASE("Assistant grades overhangs and finds bridges and floating areas", "[A
         REQUIRE(floating.size() == 1);
         CHECK_THAT(floating[0]->box.min.z(), WithinAbs(5., 0.21));
         CHECK_THAT(floating[0]->box.min.x(), WithinAbs(20., 0.01));
+        const auto feedback = AI::design_feature_feedback(report, 1);
+        REQUIRE(feedback.at("issues").size() == 1);
+        CHECK(feedback.at("issues").at(0).at("kind") == "floating");
+        CHECK_THAT(feedback.at("issues").at(0).at("box_min_mm").at(0).get<double>(), WithinAbs(20., 0.01));
     }
 }
 
@@ -250,13 +327,15 @@ TEST_CASE("Assistant advises on supports and brim by fixed rules", "[AIPrintAssi
     }
     SECTION("An overhang the slicer leaves out as too small is no reason for supports")
     {
-        // A block with a lip 1 mm deep and 2 mm long near its top: the slicer's support generation
-        // drops an overhang that vanishes when shrunk by two and a half line widths.
+        // Tree supports drop a lip that lies within two and a half default line widths of the wall.
+        auto tree = settings();
+        tree.set_key_value("support_type", new ConfigOptionEnum<SupportType>(stTreeAuto));
+        tree.set_key_value("line_width", new ConfigOptionFloatOrPercent(0.42, false));
         Fixture f;
         auto    shape = box(20, 20, 10);
         MeshBoolean::cgal::plus(shape, box(1, 2, 1, {20, 9, 8}));
         f.add(std::move(shape));
-        const auto report = f.detect();
+        const auto report = f.detect(tree);
         REQUIRE_FALSE(of(report, "overhang").empty());
         const auto a = AI::feature_report_json(report)["advice"];
         CHECK(a["supports"]["needed"] == false);
@@ -267,9 +346,59 @@ TEST_CASE("Assistant advises on supports and brim by fixed rules", "[AIPrintAssi
         auto    longer = box(20, 20, 10);
         MeshBoolean::cgal::plus(longer, box(6, 2, 1, {20, 9, 8}));
         g.add(std::move(longer));
-        const auto b = AI::feature_report_json(g.detect())["advice"];
+        const auto b = AI::feature_report_json(g.detect(tree))["advice"];
         CHECK(b["supports"]["needed"] == true);
         CHECK_FALSE(b["supports"].contains("small_overhangs_not_counted"));
+    }
+    SECTION("A ledge that rests on the layer below is no reason for supports")
+    {
+        // A block whose foot stands back along one side, as a chamfer drawn in steps does. The slicer
+        // supports only what reaches further beyond the layer below than that layer's height over the
+        // tangent of the threshold angle plus one degree: a third of a millimetre at 0.2 mm layers and
+        // 30 degrees, 0.28 mm at 0.08 mm layers and 15 degrees.
+        auto fine = settings();
+        fine.set_key_value("layer_height", new ConfigOptionFloat(0.08));
+        fine.set_key_value("support_threshold_angle", new ConfigOptionInt(15));
+        auto advice = [](double reach, double z, const DynamicPrintConfig& config) {
+            Fixture f;
+            auto    shape = box(20, 20, 10, {0, 0, z});
+            MeshBoolean::cgal::plus(shape, box(20 - reach, 20, z + 1, {reach, 0, 0}));
+            f.add(std::move(shape));
+            // Isolate the layer margin. The small-overhang filter can independently suppress the wider lip.
+            auto unfiltered = config;
+            unfiltered.set_key_value("support_remove_small_overhang", new ConfigOptionBool(false));
+            const auto report = f.detect(unfiltered);
+            REQUIRE_FALSE(of(report, "overhang").empty());
+            return AI::feature_report_json(report)["advice"];
+        };
+        // Where two layers meet, at the height a layer is cut at, and anywhere else.
+        for (const auto& [config, wide, heights] : {std::tuple{settings(), 1., std::vector<double>{0.4, 0.5, 0.47}},
+                                                    std::tuple{fine, 0.5, std::vector<double>{0.44, 0.4, 0.43}}})
+            for (const double z : heights) {
+                CAPTURE(z, wide);
+                const auto resting = advice(0.2, z, config);
+                CHECK(resting["supports"]["needed"] == false);
+                CHECK(resting["supports"]["because"].empty());
+                CHECK(resting["supports"]["narrow_ledges_not_counted"] == 1);
+                // Further out than the margin, the same ledge is a cantilever and gets supports.
+                const auto hanging = advice(wide, z, config);
+                CHECK(hanging["supports"]["needed"] == true);
+                CHECK_FALSE(hanging["supports"].contains("narrow_ledges_not_counted"));
+            }
+        // A chamfer all round the bottom drawn as two steps, 0.3 mm in up to 0.2 mm and 0.1 mm in up to
+        // 0.4 mm: the wall hook of the live run, which the slicer printed without supports.
+        for (const auto& config : {settings(), fine}) {
+            Fixture f;
+            auto    shape = box(20, 20, 10, {0, 0, 0.4});
+            MeshBoolean::cgal::plus(shape, box(19.8, 19.8, 1, {0.1, 0.1, 0.2}));
+            MeshBoolean::cgal::plus(shape, box(19.4, 19.4, 1.2, {0.3, 0.3, 0}));
+            f.add(std::move(shape));
+            const auto report = f.detect(config);
+            CHECK(of(report, "overhang").size() == 2);
+            const auto stepped = AI::feature_report_json(report)["advice"];
+            CHECK(stepped["supports"]["needed"] == false);
+            CHECK(stepped["supports"]["narrow_ledges_not_counted"] == 2);
+        }
     }
     SECTION("A surface is placed by the third of the object it lies in")
     {
@@ -452,6 +581,82 @@ TEST_CASE("Assistant finds thin walls, fine detail, small sections and thin plat
     }
 }
 
+TEST_CASE("Assistant checks the roof of a sideways screw hole against actual tree supports", "[AIPrintAssistant][fast]")
+{
+    // One of the wall hook's two 4.5 mm holes through an 8 mm plate, 64 sides as in the design.
+    Fixture f;
+    auto plate = box(20, 8, 20);
+    auto hole = make_cylinder(2.25, 14., 2. * PI / 64.);
+    hole.rotate_x(float(PI / 2.));
+    hole.translate(10, 11, 10);
+    f.add(std::move(plate));
+    f.add(std::move(hole), ModelVolumeType::NEGATIVE_VOLUME);
+    f.object->add_instance()->set_offset({90, 90, 0});
+    auto config = settings(0.42);
+    config.set_key_value("enable_support", new ConfigOptionBool(true));
+    config.set_key_value("support_type", new ConfigOptionEnum<SupportType>(stTreeAuto));
+    config.set_key_value("layer_height", new ConfigOptionFloat(0.08));
+    config.set_key_value("line_width", new ConfigOptionFloatOrPercent(0.42, false));
+    config.set_key_value("max_bridge_length", new ConfigOptionFloat(0.));
+    for (const auto& [angle, remove_small, expected] : {std::tuple{15, true, false}, {30, true, false}, {45, true, true}, {15, false, true}}) {
+        CAPTURE(angle, remove_small);
+        config.set_key_value("support_threshold_angle", new ConfigOptionInt(angle));
+        config.set_key_value("support_remove_small_overhang", new ConfigOptionBool(remove_small));
+        const auto report = f.detect(config);
+        const auto advice = AI::feature_advice(report);
+        INFO(advice.json.dump());
+        CHECK(of(report, "horizontal_hole").size() == 1);
+        const auto feedback = AI::design_feature_feedback(report);
+        CHECK(feedback.at("supports_needed") == expected);
+        CHECK(feedback.at("counts").at("horizontal_hole") == 1);
+        if (advice.json.contains("design_notes")) {
+            CHECK(advice.json.at("design_notes").at("round_horizontal_holes") == 1);
+            CHECK(advice.json.at("design_notes").at("features") == json({"horizontal_hole-1"}));
+            CHECK(advice.json.at("design_notes").at("suggestion").get<std::string>().find("teardrop") != std::string::npos);
+        } else
+            FAIL_CHECK("Expected a design note for the round hole");
+        Print print;
+        print.apply(f.model, config);
+        print.validate();
+        print.set_status_silent();
+        print.process();
+        bool supported = false;
+        for (const auto* layer : print.objects().front()->support_layers())
+            supported |= !layer->support_fills.empty();
+        CHECK(supported == expected);
+        CHECK(advice.supports_needed == supported);
+        CHECK(advice.json.at("supports").at("needed") == supported);
+        CHECK(advice.because.empty() == !supported);
+        CHECK(AI::print_risks(&report, {}).empty() == !supported);
+    }
+}
+
+TEST_CASE("Assistant uses the profile width and projection below a long lip", "[AIPrintAssistant][fast]")
+{
+    Fixture f;
+    auto shape = box(20, 20, 10);
+    MeshBoolean::cgal::plus(shape, box(1, 16, 1, {20, 2, 8}));
+    f.add(std::move(shape));
+    auto config = settings(0.32);
+    config.set_key_value("support_type", new ConfigOptionEnum<SupportType>(stTreeAuto));
+    config.set_key_value("line_width", new ConfigOptionFloatOrPercent(105., true));
+    const auto report = f.detect(config);
+    CHECK_THAT(report.params.support_width, WithinAbs(0.42, 0.001));
+    CHECK_FALSE(AI::feature_advice(report).supports_needed);
+    CHECK_FALSE(AI::feature_advice(report).json.contains("design_notes"));
+    config.set_key_value("support_remove_small_overhang", new ConfigOptionBool(false));
+    CHECK(AI::feature_geometry_key(*f.object, 0, config) != report.geometry_key);
+    CHECK(AI::feature_advice(f.detect(config)).supports_needed);
+    config.set_key_value("support_remove_small_overhang", new ConfigOptionBool(true));
+    config.set_key_value("line_width", new ConfigOptionFloatOrPercent(0.32, false));
+    CHECK(AI::feature_geometry_key(*f.object, 0, config) != report.geometry_key);
+    CHECK(AI::feature_advice(f.detect(config)).supports_needed);
+    config.set_key_value("line_width", new ConfigOptionFloatOrPercent(0.42, false));
+    config.set_key_value("support_type", new ConfigOptionEnum<SupportType>(stNormalAuto));
+    CHECK(AI::feature_geometry_key(*f.object, 0, config) != report.geometry_key);
+    CHECK(AI::feature_advice(f.detect(config)).supports_needed);
+}
+
 TEST_CASE("Assistant finds holes, cavities and narrow gaps", "[AIPrintAssistant][fast]")
 {
     SECTION("A through hole and a blind hole")
@@ -609,6 +814,29 @@ TEST_CASE("Assistant feature reports are compact, filtered and stable", "[AIPrin
     CHECK(limited["omitted"] == 2);
     CHECK(limited["features"][0]["id"] == "sharp_edge-1");
     CHECK_THROWS(AI::feature_report_json(report, {"invented"}));
+    // A report lists at most 96 features: when the kinds asked for hold more, each lists fewer of its largest.
+    CHECK_FALSE(all.contains("listed_per_kind"));
+    auto crowded = report;
+    for (const auto& [kind, count] : std::vector<std::pair<std::string, int>>{{"sharp_edge", 60}, {"flat_top", 60}, {"curved_surface", 10}})
+        for (int i = 0; i < count; ++i) {
+            AI::ModelFeature feature;
+            feature.kind = kind;
+            feature.id   = kind + "-extra-" + std::to_string(i);
+            feature.box  = BoundingBoxf3(Vec3d(0, 0, 0), Vec3d(1, 1, 1));
+            crowded.features.push_back(feature);
+        }
+    const auto capped = AI::feature_report_json(crowded, {"sharp_edge", "flat_top", "curved_surface"}, 50);
+    REQUIRE(capped["counts"]["flat_top"].get<size_t>() >= 60);
+    REQUIRE(capped["counts"]["curved_surface"] == 10);
+    CHECK(capped["features"].size() == AI::MAX_LISTED_FEATURES);
+    CHECK(capped["listed_per_kind"]["listed"] == 43);
+    CHECK(capped["listed_per_kind"]["asked"] == 50);
+    const size_t held = capped["counts"]["sharp_edge"].get<size_t>() + capped["counts"]["flat_top"].get<size_t>() + 10;
+    CHECK(capped["omitted"] == held - AI::MAX_LISTED_FEATURES);
+    // One kind alone has room for as many as were asked for.
+    const auto edges = AI::feature_report_json(crowded, {"sharp_edge"}, 50);
+    CHECK(edges["features"].size() == 50);
+    CHECK_FALSE(edges.contains("listed_per_kind"));
     // Detection depends on the settings it grades with.
     CHECK(AI::feature_geometry_key(*f.object, 0, settings(0.3)) != report.geometry_key);
     // It also depends on the layer grid and on how slices are closed, whichever setting moves them.
@@ -971,11 +1199,12 @@ TEST_CASE("Assistant fits a modifier to the solid it holds", "[AIPrintAssistant]
 
 TEST_CASE("Assistant recognises a test piece by its name", "[AIPrintAssistant][fast]")
 {
-    for (const char* name : {"ksr_fdmtest_v4", "Overhang_Test.stl", "3DBenchy", "bridging 20mm", "XYZ calibration cube", "悬垂测试", "公差"}) {
+    for (const char* name : {"ksr_fdmtest_v4", "Overhang_Test.stl", "3DBenchy", "bridging 20mm", "XYZ calibration cube", "悬垂测试", "公差",
+                             "bracket_test.stl", "bridgeTest", "latest-test", "TestPiece"}) {
         INFO(name);
         CHECK(AI::looks_like_test_piece(name));
     }
-    for (const char* name : {"phone stand", "Golden Gate bridge", "bracket_v2", ""}) {
+    for (const char* name : {"phone stand", "Golden Gate bridge", "bracket_v2", "latest.stl", "CONTEST-entry", "shortest_arm", ""}) {
         INFO(name);
         CHECK_FALSE(AI::looks_like_test_piece(name));
     }
@@ -1226,5 +1455,340 @@ TEST_CASE("Assistant feature detection agrees with the slicer", "[AIPrintAssista
         CHECK(of(report, "overhang").empty());
         CHECK_FALSE(has_role(roles, erBridgeInfill, 0., 100.));
         CHECK_FALSE(has_role(roles, erOverhangPerimeter, 0., 100.));
+    }
+}
+
+TEST_CASE("Loop wiping is guarded for tall, slender print poses", "[AIPrintAssistant][features]")
+{
+    CHECK(AI::avoid_loop_wipe(Vec3d(20, 20, 270), 270.05));
+    CHECK(AI::avoid_loop_wipe(Vec3d(20, 80, 200), 250.));
+    CHECK_FALSE(AI::avoid_loop_wipe(Vec3d(20, 20, 199), 250.));
+    CHECK_FALSE(AI::avoid_loop_wipe(Vec3d(50, 80, 200), 250.));
+    CHECK_FALSE(AI::avoid_loop_wipe(Vec3d(270, 20, 20), 270.05));
+    CHECK_FALSE(AI::avoid_loop_wipe(Vec3d(20, 20, 270), 0.));
+    Fixture f;
+    f.add(box(20, 20, 270));
+    auto* instance = f.object->add_instance();
+    CHECK_THROWS_AS(AI::check_loop_wipe(*f.object, 270.05), std::runtime_error);
+    instance->printable = false;
+    CHECK_NOTHROW(AI::check_loop_wipe(*f.object, 270.05));
+}
+
+TEST_CASE("Print risks come from fixed rules, with no model in the loop", "[AIPrintAssistant][features]")
+{
+    auto codes = [](const std::vector<AI::PrintRisk>& risks) {
+        std::set<std::string> found;
+        for (const auto& risk : risks)
+            found.insert(risk.code);
+        return found;
+    };
+    SECTION("Height is judged without a report, from four fifths of what the printer prints")
+    {
+        AI::RiskInputs inputs;
+        inputs.printable_height = 250.;
+        inputs.object_height    = 199.;
+        CHECK(AI::print_risks(nullptr, inputs).empty());
+        inputs.object_height = 200.;
+        const auto risks     = AI::print_risks(nullptr, inputs);
+        REQUIRE(risks.size() == 1);
+        CHECK(risks[0].code == "too_tall");
+        CHECK_FALSE(risks[0].fixable);
+        CHECK(risks[0].value == 200.);
+        CHECK(risks[0].limit == 250.);
+        const auto warning = AI::print_risks_json(risks).at(0);
+        CHECK(warning["printable_height_mm"] == 250.);
+        CHECK(warning.at("check").get<std::string>().find("below the bed") != std::string::npos);
+        inputs.object_height = 250.;
+        CHECK(AI::print_risks_json(AI::print_risks(nullptr, inputs)).at(0).contains("check"));
+        inputs.object_height = 251.;
+        const auto oversize = AI::print_risks_json(AI::print_risks(nullptr, inputs)).at(0);
+        CHECK_FALSE(oversize.contains("check"));
+        CHECK(oversize.at("meaning").get<std::string>().find("Taller") != std::string::npos);
+        // A printer whose height is not known is not judged.
+        inputs.printable_height = 0.;
+        CHECK(AI::print_risks(nullptr, inputs).empty());
+    }
+    SECTION("An arm in the air is a risk while supports are off, and not once they are on")
+    {
+        Fixture f;
+        f.add(box(20, 20, 20));
+        f.add(box(10, 10, 2, {20, 5, 16}));
+        const auto report = f.detect();
+        const auto advice = AI::feature_advice(report);
+        CHECK(advice.supports_needed);
+        CHECK_FALSE(advice.test_piece);
+        REQUIRE_FALSE(advice.because.empty());
+        CHECK(advice.because.front().reason == "overhang_steeper_than_deg");
+        CHECK(advice.cavities.empty());
+        // The application's advice and the one the assistant reads are the same.
+        CHECK(advice.json == AI::feature_report_json(report)["advice"]);
+
+        AI::RiskInputs inputs;
+        auto           risks = AI::print_risks(&report, inputs);
+        REQUIRE(codes(risks) == std::set<std::string>{"supports_needed"});
+        CHECK(risks[0].fixable);
+        CHECK(risks[0].overhangs == advice.because.size());
+        CHECK(risks[0].floating == 0);
+        CHECK(risks[0].features.front() == advice.because.front().feature);
+        CHECK(AI::print_risks_json(risks)[0]["fix"] == "enable_support");
+        inputs.supports_on = true;
+        CHECK(AI::print_risks(&report, inputs).empty());
+        // The same answer however often it is asked.
+        inputs.supports_on = false;
+        CHECK(AI::print_risks_json(AI::print_risks(&report, inputs)) == AI::print_risks_json(risks));
+    }
+    SECTION("Empty manual support modes need an explicit switch, while enforcers are respected")
+    {
+        Fixture f;
+        auto&   base = f.add(box(20, 20, 20));
+        f.add(box(10, 10, 2, {20, 5, 16}));
+        const auto report = f.detect();
+        auto       config = settings();
+        AI::RiskInputs inputs;
+        config.set_key_value("enable_support", new ConfigOptionBool(true));
+        config.set_key_value("enforce_support_layers", new ConfigOptionInt(0));
+        TriangleSelector paint(base.mesh());
+        paint.set_facet(1, EnforcerBlockerType::BLOCKER);
+        base.supported_facets.set(paint);
+        for (auto type : {stTree, stNormal}) {
+            config.set_key_value("support_type", new ConfigOptionEnum<SupportType>(type));
+            AI::read_support_state(inputs, *f.object, config);
+            const auto risks = AI::print_risks(&report, inputs);
+            REQUIRE(risks.size() == 1);
+            CHECK(risks[0].code == "supports_needed");
+            CHECK(risks[0].automatic_support_type == (is_tree(type) ? "tree(auto)" : "normal(auto)"));
+            CHECK(AI::print_risks_json(risks)[0]["fix"] == "automatic_supports");
+        }
+        paint.set_facet(0, EnforcerBlockerType::ENFORCER);
+        base.supported_facets.set(paint);
+        AI::read_support_state(inputs, *f.object, config);
+        CHECK(AI::print_risks(&report, inputs).empty());
+        base.supported_facets.reset();
+        f.add(box(2, 2, 12), ModelVolumeType::SUPPORT_ENFORCER);
+        AI::read_support_state(inputs, *f.object, config);
+        CHECK(AI::print_risks(&report, inputs).empty());
+    }
+    SECTION("A test name cannot suppress a floating island")
+    {
+        Fixture f;
+        f.add(box(5, 5, 10));
+        f.add(box(5, 5, 5, {20, 0, 5}));
+        for (const char* name : {"悬垂孤岛.stl", "overhang_test.stl", "part.stl"}) {
+            INFO(name);
+            f.object->name    = name;
+            const auto report = f.detect();
+            const auto risks  = AI::print_risks(&report, {});
+            REQUIRE(risks.size() == 1);
+            CHECK(risks.front().code == "supports_needed");
+            CHECK(risks.front().floating == 1);
+            REQUIRE_FALSE(risks.front().features.empty());
+            if (AI::feature_advice(report).test_piece) {
+                CHECK(risks.front().count == 1);
+                CHECK(risks.front().features.front().find("floating-") == 0);
+            }
+            AI::RiskInputs inputs;
+            inputs.supports_on = true;
+            CHECK(AI::print_risks(&report, inputs).empty());
+        }
+    }
+    SECTION("A calibration overhang without floating islands remains the user's call")
+    {
+        Fixture f;
+        f.object->name = "overhang_test.stl";
+        f.add(box(20, 20, 20));
+        f.add(box(10, 10, 2, {20, 5, 16}));
+        auto report = f.detect();
+        CHECK(AI::feature_advice(report).test_piece);
+        CHECK(AI::feature_advice(report).supports_needed);
+        CHECK(AI::print_risks(&report, {}).empty());
+        report.object_name = "shelf_latest.stl";
+        const auto risks = AI::print_risks(&report, {});
+        REQUIRE(risks.size() == 1);
+        CHECK(risks.front().code == "supports_needed");
+    }
+    SECTION("A closed cavity is a risk while supports are on and nothing keeps them out of it")
+    {
+        Fixture f;
+        f.add(box(20, 20, 20));
+        auto sphere = make_sphere(4);
+        sphere.translate(10, 10, 10);
+        f.add(std::move(sphere), ModelVolumeType::NEGATIVE_VOLUME);
+        const auto report = f.detect();
+        const auto advice = AI::feature_advice(report);
+        // The cavity is named whether or not supports are needed, since the user may turn them on.
+        CHECK_FALSE(advice.supports_needed);
+        CHECK(advice.cavities == std::vector<std::string>{"cavity-1"});
+        CHECK(AI::open_cavities(report, *f.object, 0) == std::vector<std::string>{"cavity-1"});
+
+        AI::RiskInputs inputs;
+        inputs.open_cavities = AI::open_cavities(report, *f.object, 0);
+        CHECK(AI::print_risks(&report, inputs).empty());
+        inputs.supports_on = true;
+        const auto risks   = AI::print_risks(&report, inputs);
+        REQUIRE(codes(risks) == std::set<std::string>{"supports_in_cavity"});
+        CHECK(risks[0].features == std::vector<std::string>{"cavity-1"});
+        CHECK(AI::print_risks_json(risks)[0]["fix"] == "support_blockers");
+
+        // A blocker that fills the cavity covers it; one elsewhere does not.
+        f.add(box(2, 2, 2, {30, 30, 0}), ModelVolumeType::SUPPORT_BLOCKER);
+        CHECK(AI::open_cavities(report, *f.object, 0) == std::vector<std::string>{"cavity-1"});
+        f.add(box(9, 9, 9, {5.5, 5.5, 5.5}), ModelVolumeType::SUPPORT_BLOCKER);
+        CHECK(AI::open_cavities(report, *f.object, 0).empty());
+    }
+}
+
+namespace {
+// A turned shape: the outline, as radius and height from the axis at the bottom to the axis at the
+// top, swept around Z. sectors and the fineness of the outline set the triangle count.
+indexed_triangle_set turned(const std::vector<Vec2d>& outline, int sectors, double step)
+{
+    std::vector<Vec2d> fine{outline.front()};
+    for (size_t i = 1; i < outline.size(); ++i) {
+        const int pieces = std::max(1, int(std::ceil((outline[i] - outline[i - 1]).norm() / step)));
+        for (int k = 1; k <= pieces; ++k)
+            fine.push_back(outline[i - 1] + (outline[i] - outline[i - 1]) * (double(k) / pieces));
+    }
+    indexed_triangle_set its;
+    const int            rings = int(fine.size()) - 2;
+    its.vertices.reserve(size_t(rings) * size_t(sectors) + 2);
+    for (int k = 1; k <= rings; ++k)
+        for (int s = 0; s < sectors; ++s) {
+            const double a = 2. * PI * s / sectors;
+            its.vertices.emplace_back(float(fine[k].x() * std::cos(a)), float(fine[k].x() * std::sin(a)), float(fine[k].y()));
+        }
+    const int bottom = int(its.vertices.size()), top = bottom + 1;
+    its.vertices.emplace_back(0.f, 0.f, float(fine.front().y()));
+    its.vertices.emplace_back(0.f, 0.f, float(fine.back().y()));
+    auto at = [&](int ring, int s) { return ring * sectors + s % sectors; };
+    its.indices.reserve(2 * size_t(rings) * size_t(sectors));
+    for (int s = 0; s < sectors; ++s) {
+        its.indices.emplace_back(bottom, at(0, s + 1), at(0, s));
+        its.indices.emplace_back(top, at(rings - 1, s), at(rings - 1, s + 1));
+        for (int k = 0; k + 1 < rings; ++k) {
+            its.indices.emplace_back(at(k, s), at(k, s + 1), at(k + 1, s + 1));
+            its.indices.emplace_back(at(k, s), at(k + 1, s + 1), at(k + 1, s));
+        }
+    }
+    return its;
+}
+
+// A mushroom of about this many triangles: a stem of 6 mm radius, a level underside out to 25 mm at
+// 20 mm height, and a dome over it. The underside needs supports however finely it is drawn.
+indexed_triangle_set mushroom(size_t triangles)
+{
+    std::vector<Vec2d> outline{{0., 0.}, {6., 0.}, {6., 20.}, {25., 20.}};
+    for (int i = 1; i <= 32; ++i)
+        outline.emplace_back(25. * std::cos(PI / 2. * i / 32.), 20. + 25. * std::sin(PI / 2. * i / 32.));
+    outline.back().x() = 0.;
+    // Triangles about as long along the outline as around the axis at half the radius.
+    const int sectors = std::max(16, int(std::sqrt(double(triangles) / 2.24)));
+    return turned(outline, sectors, 2. * PI * 12. / sectors);
+}
+} // namespace
+
+// Run with: ai_print_assistant_tests "[.timing]"
+// Where the time goes as an object's triangle count grows, and that a very large object gets the
+// advice the same shape gets when it is drawn with few triangles.
+// Two layers of a round wall are never quite the same outline: what one has and the other lacks is a
+// film far thinner than a line, on every layer. It is no surface, and it took most of the time when it
+// was treated as one.
+TEST_CASE("Assistant finds no thin plates on round walls", "[AIPrintAssistant][features]")
+{
+    auto fine = settings();
+    fine.set_key_value("layer_height", new ConfigOptionFloat(0.08));
+    fine.set_key_value("top_shell_layers", new ConfigOptionInt(9));
+    fine.set_key_value("bottom_shell_layers", new ConfigOptionInt(7));
+    for (const auto& config : {settings(), fine})
+        for (size_t triangles : {size_t(3000), size_t(20000), size_t(120000)}) {
+            Fixture f;
+            f.add(TriangleMesh(mushroom(triangles)));
+            const auto report = f.detect(config);
+            INFO(triangles << " triangles, layers of " << report.params.layer_height << " mm");
+            // The cap thins out to nothing at its rim, over a width no line fits in.
+            CHECK(of(report, "thin_plate").empty());
+            CHECK(of(report, "overhang").size() == 1);
+        }
+    // A plate that is thin is still found on a round piece: a disc of 0.6 mm under a column.
+    Fixture f;
+    f.add(make_cylinder(20., 0.6, PI / 180.));
+    auto column = make_cylinder(4., 10., PI / 180.);
+    column.translate(0.f, 0.f, 0.6f);
+    f.add(std::move(column));
+    const auto report = f.detect();
+    const auto plates = of(report, "thin_plate");
+    REQUIRE(plates.size() == 1);
+    CHECK_THAT(plates.front()->measures.at("thinnest_mm").get<double>(), WithinAbs(0.6, 0.01));
+    CHECK(plates.front()->box.max.x() <= 20.01);
+}
+
+TEST_CASE("Assistant feature detection keeps its advice on very large meshes", "[.timing]")
+{
+    auto read = [](indexed_triangle_set its, std::string& line, const DynamicPrintConfig& config = settings()) {
+        Fixture f;
+        f.add(TriangleMesh(std::move(its)));
+        const auto began  = std::chrono::steady_clock::now();
+        auto       report = f.detect(config);
+        const auto total  = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - began).count();
+        line = std::to_string(report.triangles) + " triangles: " + std::to_string(int(total)) + " ms";
+        for (const auto& [stage, ms] : report.phase_ms)
+            line += ", " + stage + " " + std::to_string(int(ms));
+        line += "; " + std::to_string(report.features.size()) + " features, " + std::to_string(of(report, "thin_plate").size()) + " thin plates";
+        // The advice is worked out again each time it is asked for, on the caller's thread.
+        const auto asked  = std::chrono::steady_clock::now();
+        const auto advice = AI::feature_advice(report);
+        line += "; advice " + std::to_string(int(std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - asked).count())) + " ms";
+        return report;
+    };
+    std::string line;
+    const auto  small  = read(mushroom(20000), line);
+    const auto  advice = AI::feature_advice(small);
+    WARN(line);
+    REQUIRE(advice.supports_needed);
+    REQUIRE(of(small, "overhang").size() == 1);
+    const double underside = of(small, "overhang").front()->measures.value("area_mm2", 0.);
+    REQUIRE(underside > 1000.);
+    for (size_t triangles : {size_t(500000), size_t(1000000), size_t(2000000), size_t(5000000)}) {
+        const auto report = read(mushroom(triangles), line);
+        WARN(line);
+        const auto large = AI::feature_advice(report);
+        CHECK(large.supports_needed == advice.supports_needed);
+        CHECK(large.because.size() == advice.because.size());
+        CHECK(large.cavities.empty());
+        REQUIRE(of(report, "overhang").size() == 1);
+        CHECK_THAT(of(report, "overhang").front()->measures.value("area_mm2", 0.), WithinAbs(underside, 0.03 * underside));
+        CHECK(of(report, "bed_contact").size() == of(small, "bed_contact").size());
+        CHECK(of(report, "floating").size() == of(small, "floating").size());
+    }
+    // A fine profile, as a user's was: 0.08 mm layers and sixteen shell layers. The layers are two and a
+    // half times as many, and the advice is the same.
+    {
+        auto fine = settings();
+        fine.set_key_value("layer_height", new ConfigOptionFloat(0.08));
+        fine.set_key_value("top_shell_layers", new ConfigOptionInt(9));
+        fine.set_key_value("bottom_shell_layers", new ConfigOptionInt(7));
+        for (size_t triangles : {size_t(20000), size_t(500000), size_t(2000000)}) {
+            const auto report = read(mushroom(triangles), line, fine);
+            WARN("0.08 mm layers, " << line);
+            CHECK(AI::feature_advice(report).supports_needed);
+            CHECK(of(report, "overhang").size() == 1);
+        }
+    }
+    // Two parts that overlap, which is where every face is asked whether it lies inside the other.
+    {
+        Fixture f;
+        f.add(TriangleMesh(turned({{0., 0.}, {6., 0.}, {6., 22.}, {0., 22.}}, 700, 0.06)));
+        std::vector<Vec2d> cap{{0., 20.}, {25., 20.}};
+        for (int i = 1; i <= 32; ++i)
+            cap.emplace_back(25. * std::cos(PI / 2. * i / 32.), 20. + 25. * std::sin(PI / 2. * i / 32.));
+        cap.back().x() = 0.;
+        f.add(TriangleMesh(turned(cap, 700, 0.1)));
+        const auto began  = std::chrono::steady_clock::now();
+        const auto report = f.detect();
+        line = "two parts, " + std::to_string(report.triangles) + " triangles: " +
+               std::to_string(int(std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - began).count())) + " ms";
+        for (const auto& [stage, ms] : report.phase_ms)
+            line += ", " + stage + " " + std::to_string(int(ms));
+        WARN(line);
+        CHECK(AI::feature_advice(report).supports_needed);
     }
 }

@@ -109,6 +109,7 @@ TEST_CASE("Assistant knowledge queries are validated", "[AIPrintAssistant][fast]
                              json({{"query", std::string(201, 'a')}}), json({{"query", "warping"}, {"machine", "x1c"}}),
                              json({{"query", "warping"}, {"category", "opinion"}}), json({{"query", "warping"}, {"limit", 0}}),
                              json({{"query", "warping"}, {"limit", 11}}), json({{"query", "warping"}, {"limit", 2.5}}),
+                             json({{"query", "warping"}, {"limit", 4294967297ULL}}), json({{"query", "warping"}, {"limit", -4294967295LL}}),
                              json({{"query", "warping"}, {"path", "x.json"}})})
         CHECK_THROWS(AI::validate_knowledge_query(args));
     CHECK_NOTHROW(AI::validate_knowledge_query({{"query", "warping"}, {"machine", "all"}, {"category", "material"}, {"limit", 10}}));

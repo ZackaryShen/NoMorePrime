@@ -1,0 +1,7 @@
+[
+  {"calls": [
+    {"name":"generate_model","arguments":{"name":"Width gauge","object_id":"","design":{"requirements":["Keep the 20 x 10 x 4 mm envelope"],"assumptions":["Flat bottom"],"derived":["Footprint 200 mm2"],"parts":[{"part":"","size_mm":[20,10,4]}],"verify_slice":true},"code":"width=18; cube([width,10,4]);","alternative_code":"width=20; cube([width,10,4]);"}},
+    {"name":"get_model_source","arguments":{"object_id":"$object"}},
+    {"name":"get_model_context","arguments":{}}
+  ]}
+]

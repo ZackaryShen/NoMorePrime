@@ -711,6 +711,16 @@ DPIFrame(NULL, wxID_ANY, "", wxDefaultPosition, wxDefaultSize, BORDERLESS_FRAME_
     // bind events from DiffDlg
 
     bind_diff_dialog();
+#ifdef _WIN32
+    if (const char* launch = std::getenv("SNAPMAKER_ORCA_MCP_LAUNCH"); launch && std::string(launch) == "1" && wxGetApp().is_editor()) {
+        _putenv_s("SNAPMAKER_ORCA_MCP_LAUNCH", "");
+        CallAfter([this] {
+            if (!is_ai_print_assistant_shown())
+                toggle_ai_print_assistant();
+            GUI::request_ai_local_agent(m_ai_assistant);
+        });
+    }
+#endif
 }
 
 void MainFrame::toggle_ai_print_assistant()
@@ -732,6 +742,13 @@ void MainFrame::run_ai_print_assistant_script(const std::string& path)
     if (!is_ai_print_assistant_shown())
         toggle_ai_print_assistant();
     GUI::run_ai_print_assistant_script(m_ai_assistant, path);
+}
+
+void MainFrame::show_ai_print_risk(const std::string& object_id)
+{
+    if (!is_ai_print_assistant_shown())
+        toggle_ai_print_assistant();
+    GUI::show_ai_print_risk_card(m_ai_assistant, object_id);
 }
 
 void MainFrame::bind_diff_dialog()

@@ -653,6 +653,14 @@ public:
     /// @brief Sync (close + re-push) cold-plate notifications for the current plate.
     /// @return True if slicing is allowed on current plate after sync.
     bool sync_cold_plate_notification();
+    /// The warnings the assistant's fixed rules find in the current plate's objects before slicing:
+    /// too tall, supports needed, supports inside a closed cavity. Closes those that no longer hold
+    /// and shows the new ones, each with a link to its fix in the assistant panel, and has the
+    /// features of objects that were not read yet read in the background.
+    void sync_ai_print_risks();
+    /// The user answered the fix card of this object with "Not now": its warning is taken down, and
+    /// it stays down while it reads the same.
+    void dismiss_ai_print_risk(const std::string& object_id);
     /// Check and guard filament temp mixing before slicing current plate.
     bool guard_before_slice_plate();
     /// Live (non-slice) warning: yellow notification when the CURRENT plate's

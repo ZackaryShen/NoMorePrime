@@ -1,0 +1,24 @@
+[
+  {
+    "calls": [
+      { "risk": "read" },
+      { "risk": "open" }
+    ]
+  },
+  {
+    "calls": [
+      { "risk": "not_now" }
+    ]
+  },
+  {
+    "calls": [
+      { "risk": "open" }
+    ]
+  },
+  {
+    "calls": [
+      { "risk": "confirm" },
+      { "name": "get_model_context", "arguments": {} }
+    ]
+  }
+]

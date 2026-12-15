@@ -45,15 +45,8 @@ static void apply_tolerance(ModelVolume* vol)
     vol->set_offset(vol->get_offset() + rot_norm * z_offset);
 }
 
-static void add_cut_volume(TriangleMesh& mesh, ModelObject* object, const ModelVolume* src_volume, const Transform3d& cut_matrix, const std::string& suffix = {}, ModelVolumeType type = ModelVolumeType::MODEL_PART)
+static void copy_cut_properties(ModelVolume* vol, const ModelVolume* src_volume, const std::string& suffix)
 {
-    if (mesh.empty())
-        return;
-
-    mesh.transform(cut_matrix);
-    ModelVolume* vol = object->add_volume(mesh);
-    vol->set_type(type);
-
     vol->name = src_volume->name + suffix;
     // Don't copy the config's ID.
     vol->config.assign_config(src_volume->config);
@@ -63,17 +56,27 @@ static void add_cut_volume(TriangleMesh& mesh, ModelObject* object, const ModelV
     vol->cut_info = src_volume->cut_info;
 }
 
-static void process_volume_cut( ModelVolume* volume, const Transform3d& instance_matrix, const Transform3d& cut_matrix,
-                                ModelObjectCutAttributes attributes, TriangleMesh& upper_mesh, TriangleMesh& lower_mesh)
+static void add_cut_volume(TriangleMesh& mesh, ModelObject* object, const ModelVolume* src_volume, const Transform3d& cut_matrix, const std::string& suffix = {}, ModelVolumeType type = ModelVolumeType::MODEL_PART)
 {
-    const auto volume_matrix = volume->get_matrix();
+    if (mesh.empty())
+        return;
 
+    mesh.transform(cut_matrix);
+    ModelVolume* vol = object->add_volume(mesh);
+    vol->set_type(type);
+    copy_cut_properties(vol, src_volume, suffix);
+}
+
+static void process_volume_cut(const TriangleMesh& source, const Transform3d& volume_matrix, const Transform3d& instance_matrix,
+                               const Transform3d& cut_matrix, ModelObjectCutAttributes attributes, TriangleMesh& upper_mesh,
+                               TriangleMesh& lower_mesh)
+{
     const Transformation cut_transformation = Transformation(cut_matrix);
     const Transform3d invert_cut_matrix = cut_transformation.get_rotation_matrix().inverse() * translation_transform(-1 * cut_transformation.get_offset());
 
     // Transform the mesh by the combined transformation matrix.
     // Flip the triangles in case the composite transformation is left handed.
-    TriangleMesh mesh(volume->mesh());
+    TriangleMesh mesh(source);
     mesh.transform(invert_cut_matrix * instance_matrix * volume_matrix, true);
 
     indexed_triangle_set upper_its, lower_its;
@@ -143,7 +146,7 @@ static void process_connector_cut(  ModelVolume* volume, const Transform3d& inst
 
         // Perform cut
         TriangleMesh upper_mesh, lower_mesh;
-        process_volume_cut(volume, Transform3d::Identity(), cut_matrix, attributes, upper_mesh, lower_mesh);
+        process_volume_cut(volume->mesh(), volume->get_matrix(), Transform3d::Identity(), cut_matrix, attributes, upper_mesh, lower_mesh);
 
         // add small Z offset to better preview
         upper_mesh.translate((-0.05 * Vec3d::UnitZ()).cast<float>());
@@ -183,7 +186,7 @@ static void process_solid_part_cut(ModelVolume* volume, const Transform3d& insta
 {
     // Perform cut
     TriangleMesh upper_mesh, lower_mesh;
-    process_volume_cut(volume, instance_matrix, cut_matrix, attributes, upper_mesh, lower_mesh);
+    process_volume_cut(volume->mesh(), volume->get_matrix(), instance_matrix, cut_matrix, attributes, upper_mesh, lower_mesh);
 
     // Add required cut parts to the objects
 
@@ -289,7 +292,75 @@ void Cut::finalize(const ModelObjectPtrs& objects)
 }
 
 
-const ModelObjectPtrs& Cut::perform_with_plane()
+Cut::PlaneInput Cut::plane_input(const ModelObject& object, int instance, const Transform3d& plane, ModelObjectCutAttributes attributes)
+{
+    PlaneInput input{{}, object.instances.at(instance)->get_transformation().get_matrix_no_offset(), plane, attributes, instance};
+    for (const auto* volume : object.volumes)
+        if (volume->is_model_part() && !volume->mesh().empty())
+            input.parts.push_back({volume->mesh_ptr(), volume->get_matrix()});
+    return input;
+}
+
+bool Cut::PlaneInput::same(const PlaneInput& other) const
+{
+    return instance == other.instance && attributes == other.attributes && plane.isApprox(other.plane) &&
+           instance_matrix.isApprox(other.instance_matrix) &&
+           std::equal(parts.begin(), parts.end(), other.parts.begin(), other.parts.end(), [](const Part& a, const Part& b) {
+               return a.mesh == b.mesh && a.matrix.isApprox(b.matrix);
+           });
+}
+
+Cut::PlaneResult Cut::prepare_plane(const PlaneInput& input, const std::function<void()>& throw_on_cancel)
+{
+    PlaneResult result{input, {}};
+    result.parts.reserve(input.parts.size());
+    auto prepare_half = [&](TriangleMesh& mesh, PlaneResult::Half& half) {
+        if (mesh.empty())
+            return;
+        if (throw_on_cancel)
+            throw_on_cancel();
+        mesh.transform(input.plane);
+        auto hull = mesh.convex_hull_3d();
+        // Match ModelVolume::center_geometry_after_creation before sharing either mesh.
+        half.center = mesh.bounding_box().center();
+        if (!half.center.isApprox(Vec3d::Zero())) {
+            const Vec3f shift = -half.center.cast<float>();
+            mesh.translate(shift);
+            mesh.set_init_shift(half.center);
+            hull.translate(shift);
+        }
+        half.mesh = std::make_shared<const TriangleMesh>(std::move(mesh));
+        half.hull = std::make_shared<const TriangleMesh>(std::move(hull));
+    };
+    for (const auto& source : input.parts) {
+        if (throw_on_cancel)
+            throw_on_cancel();
+        TriangleMesh upper, lower;
+        process_volume_cut(*source.mesh, source.matrix, input.instance_matrix, input.plane, input.attributes, upper, lower);
+        auto& part = result.parts.emplace_back();
+        prepare_half(upper, part.upper);
+        prepare_half(lower, part.lower);
+    }
+    if (throw_on_cancel)
+        throw_on_cancel();
+    return result;
+}
+
+static void add_prepared_half(const Cut::PlaneResult::Half& half, ModelObject* object, const ModelVolume* source)
+{
+    if (!half.mesh)
+        return;
+    auto* volume = object->add_volume(TriangleMesh(), ModelVolumeType::MODEL_PART, false);
+    auto  mesh   = half.mesh;
+    volume->set_mesh(mesh);
+    volume->set_convex_hull(half.hull);
+    volume->set_offset(half.center);
+    volume->source.mesh_offset = half.center;
+    copy_cut_properties(volume, source, {});
+    object->invalidate_bounding_box();
+}
+
+const ModelObjectPtrs& Cut::perform_with_plane(const PlaneResult* prepared)
 {
     if (!m_attributes.has(ModelObjectCutAttribute::KeepUpper) && !m_attributes.has(ModelObjectCutAttribute::KeepLower)) {
         m_model.clear_objects();
@@ -297,6 +368,11 @@ const ModelObjectPtrs& Cut::perform_with_plane()
     }
 
     ModelObject* mo = m_model.objects.front();
+
+    size_t part_index = 0;
+    if (prepared && (m_attributes.has(ModelObjectCutAttribute::KeepAsParts) || prepared->parts.size() != prepared->from.parts.size() ||
+                     !prepared->from.same(plane_input(*mo, m_instance, m_cut_matrix, m_attributes))))
+        throw std::invalid_argument("Prepared cut does not match the solid parts.");
 
     BOOST_LOG_TRIVIAL(trace) << "ModelObject::cut - start";
 
@@ -329,8 +405,14 @@ const ModelObjectPtrs& Cut::perform_with_plane()
             else
                 process_connector_cut(volume, instance_matrix, m_cut_matrix, m_attributes, upper, lower, dowels);
         }
-        else if (!volume->mesh().empty())
-            process_solid_part_cut(volume, instance_matrix, m_cut_matrix, m_attributes, upper, lower);
+        else if (!volume->mesh().empty()) {
+            if (prepared) {
+                const auto& part = prepared->parts[part_index++];
+                add_prepared_half(part.upper, upper, volume);
+                add_prepared_half(part.lower, lower, volume);
+            } else
+                process_solid_part_cut(volume, instance_matrix, m_cut_matrix, m_attributes, upper, lower);
+        }
     }
 
     // Post-process cut parts

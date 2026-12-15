@@ -1,0 +1,505 @@
+[
+  {
+    "id": "washer",
+    "prompt": "Make an 18 mm OD washer 3 mm thick with a 5.5 mm through bore for an M5 screw.",
+    "review": "Flat concentric circular ring.",
+    "code": "difference(){cylinder(d=18,h=3,$fn=64);translate([0, 0, -1]) cylinder(d=5.5,h=5,$fn=64);}",
+    "parts": [
+      {
+        "part": "",
+        "size_mm": [18, 18, 3],
+        "solids": 1,
+        "holes": [
+          {
+            "axis": "z",
+            "center_mm": [0, 0, 1.5],
+            "diameter_mm": 5.5,
+            "nominal_mm": 5
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "standoff",
+    "prompt": "Make a 12 mm tall cylindrical PCB spacer, OD 10 mm, with a 3.4 mm through bore for M3.",
+    "review": "Check that the bore runs all the way through the post.",
+    "code": "orca_screw_boss(10,3.4,12);",
+    "parts": [
+      {
+        "part": "",
+        "size_mm": [10, 10, 12],
+        "solids": 1,
+        "holes": [
+          {
+            "axis": "z",
+            "center_mm": [0, 0, 6],
+            "diameter_mm": 3.4,
+            "nominal_mm": 3
+          }
+        ]
+      }
+    ],
+    "components": [
+      "orca_screw_boss"
+    ]
+  },
+  {
+    "id": "mount_bar",
+    "prompt": "Make a 64 by 20 by 4 mm strap with two 4.5 mm M4 through holes, 48 mm apart on its long centerline, symmetric about the center.",
+    "review": "Two equal margins of 8 mm at the ends.",
+    "code": "difference(){cube([64, 20, 4]);for(x=[8,56])translate([x,10,-1])cylinder(d=4.5,h=6,$fn=48);}",
+    "parts": [
+      {
+        "part": "",
+        "size_mm": [64, 20, 4],
+        "solids": 1,
+        "holes": [
+          {
+            "axis": "z",
+            "center_mm": [8, 10, 2],
+            "diameter_mm": 4.5,
+            "nominal_mm": 4
+          },
+          {
+            "axis": "z",
+            "center_mm": [56, 10, 2],
+            "diameter_mm": 4.5,
+            "nominal_mm": 4
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "faceplate",
+    "prompt": "Make a 52 by 36 by 4 mm rectangular faceplate with four 3.4 mm M3 holes, each 5 mm in from both nearest edges.",
+    "review": "All four mounting positions are symmetric.",
+    "code": "difference(){cube([52, 36, 4]);for(x=[5,47],y=[5,31])translate([x,y,-1])cylinder(d=3.4,h=6,$fn=48);}",
+    "parts": [
+      {
+        "part": "",
+        "size_mm": [52, 36, 4],
+        "solids": 1,
+        "holes": [
+          {
+            "axis": "z",
+            "center_mm": [5, 5, 2],
+            "diameter_mm": 3.4,
+            "nominal_mm": 3
+          },
+          {
+            "axis": "z",
+            "center_mm": [5, 31, 2],
+            "diameter_mm": 3.4,
+            "nominal_mm": 3
+          },
+          {
+            "axis": "z",
+            "center_mm": [47, 5, 2],
+            "diameter_mm": 3.4,
+            "nominal_mm": 3
+          },
+          {
+            "axis": "z",
+            "center_mm": [47, 31, 2],
+            "diameter_mm": 3.4,
+            "nominal_mm": 3
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "cross_drill",
+    "prompt": "Make a 30 by 16 by 24 mm guide block at the origin. Drill a 6.4 mm through hole parallel to X at y=8 z=16, and a 4.5 mm through hole parallel to Y at x=12 z=7.",
+    "review": "The channels must stay independent.",
+    "code": "difference(){cube([30, 16, 24]);translate([-1, 8, 16])rotate([0, 90, 0])cylinder(d=6.4,h=32,$fn=48);translate([12, 17, 7])rotate([90, 0, 0])cylinder(d=4.5,h=18,$fn=48);}",
+    "parts": [
+      {
+        "part": "",
+        "size_mm": [30, 16, 24],
+        "solids": 1,
+        "holes": [
+          {
+            "axis": "x",
+            "center_mm": [15, 8, 16],
+            "diameter_mm": 6.4,
+            "nominal_mm": 6
+          },
+          {
+            "axis": "y",
+            "center_mm": [12, 8, 7],
+            "diameter_mm": 4.5,
+            "nominal_mm": 4
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "teardrop",
+    "prompt": "Create a 28 by 8 by 18 mm plate with one centered horizontal M5 passage along Y. Give it a 5.5 mm clear diameter and a teardrop roof.",
+    "review": "Point of the roof faces +Z.",
+    "code": "difference(){cube([28, 8, 18]);translate([14, 4, 9])orca_teardrop_hole(5.5,10);}",
+    "parts": [
+      {
+        "part": "",
+        "size_mm": [28, 8, 18],
+        "solids": 1,
+        "holes": [
+          {
+            "axis": "y",
+            "center_mm": [14, 4, 9],
+            "diameter_mm": 5.5,
+            "nominal_mm": 5
+          }
+        ]
+      }
+    ],
+    "components": [
+      "orca_teardrop_hole"
+    ]
+  },
+  {
+    "id": "wall_hook",
+    "prompt": "Design a side-printed wall hook. Overall size 63 by 32 by 16 mm. Use two 4.5 mm M4 teardrop through holes on Y axes, X centers 10 and 53 mm and Z center 8 mm.",
+    "review": "Inspect the return lip and verify both holes remain accessible.",
+    "code": "difference(){linear_extrude(16)polygon([[0,0],[63,0],[63,6],[33,6],[27,12],[27,25],[40,25],[40,32],[20,32],[20,6],[0,6]]);for(x=[10,53])translate([x,3,8])orca_teardrop_hole(4.5,8);}",
+    "parts": [
+      {
+        "part": "",
+        "size_mm": [63, 32, 16],
+        "solids": 1,
+        "holes": [
+          {
+            "axis": "y",
+            "center_mm": [10, 3, 8],
+            "diameter_mm": 4.5,
+            "nominal_mm": 4
+          },
+          {
+            "axis": "y",
+            "center_mm": [53, 3, 8],
+            "diameter_mm": 4.5,
+            "nominal_mm": 4
+          }
+        ]
+      }
+    ],
+    "reference": "wall_hook",
+    "components": [
+      "orca_teardrop_hole"
+    ]
+  },
+  {
+    "id": "phone_stand",
+    "prompt": "Design a desktop phone stand 76 mm wide, 68 mm deep and 78 mm tall. Leave a 16 mm center cable opening with a 13 mm cradle and raised front stops.",
+    "review": "Inspect cable path between the two rails and cradle depth.",
+    "code": "module rail(){rotate([90, 0, 90])linear_extrude(30)polygon([[0,0],[68,0],[68,6],[56,6],[42,78],[35,78],[19,6],[6,6],[6,14],[0,14]]);}rail();translate([46, 0, 0])rail();translate([29, 58, 0])cube([18, 10, 6]);",
+    "parts": [
+      {
+        "part": "",
+        "size_mm": [76, 68, 78],
+        "solids": 1,
+        "holes": []
+      }
+    ],
+    "reference": "phone_stand"
+  },
+  {
+    "id": "snap_box",
+    "prompt": "Create a two-part snap box and lid. Body 80 by 50 by 24 mm before detents, radius 5, walls 2, detents 0.6, gap 0.25 mm each side. Name parts box and lid.",
+    "review": "Inspect the opposed detents and inverted lid. Physical snap fit remains untested.",
+    "code": "part=\"all\";if(part==\"box\"||part==\"all\")orca_snap_box([80, 50, 24],5,2,0.6);if(part==\"lid\")orca_snap_lid([80, 50, 24],5,2,0.6,0.25);if(part==\"all\")translate([90, 0, 0])orca_snap_lid([80, 50, 24],5,2,0.6,0.25);",
+    "parts": [
+      {
+        "part": "box",
+        "size_mm": [80, 51.2, 24],
+        "solids": 1,
+        "holes": []
+      },
+      {
+        "part": "lid",
+        "size_mm": [85.7, 55.7, 6.4],
+        "solids": 1,
+        "holes": []
+      }
+    ],
+    "reference": "snap_box",
+    "components": [
+      "orca_snap_box",
+      "orca_snap_lid"
+    ]
+  },
+  {
+    "id": "open_tray",
+    "prompt": "Make an open tray with radius 4 mm corners, 60 by 38 by 15 mm outside, walls and floor 2 mm.",
+    "review": "Check that the tray is open at the top and the floor is continuous.",
+    "code": "orca_rounded_box([60, 38, 15],4,2);",
+    "parts": [
+      {
+        "part": "",
+        "size_mm": [60, 38, 15],
+        "solids": 1,
+        "holes": []
+      }
+    ],
+    "components": [
+      "orca_rounded_box"
+    ]
+  },
+  {
+    "id": "vent_panel",
+    "prompt": "Make a centered 54 by 36 by 3 mm honeycomb vent. Hexagons are 8 mm across flats with 2 mm webs and a minimum 3 mm rim. Include a through cell at the center.",
+    "review": "Confirm whole hexagons around the central cell and intact rim.",
+    "code": "orca_honeycomb_panel([54, 36, 3],8,2,3);",
+    "parts": [
+      {
+        "part": "",
+        "size_mm": [54, 36, 3],
+        "solids": 1,
+        "holes": [
+          {
+            "axis": "z",
+            "center_mm": [0, 0, 1.5],
+            "diameter_mm": 8
+          }
+        ]
+      }
+    ],
+    "components": [
+      "orca_honeycomb_panel"
+    ]
+  },
+  {
+    "id": "cable_clip",
+    "prompt": "Build an open clip for an 8 mm cable, 2 mm wall, 4 mm opening and 14 mm axial length. Give it a flat foot.",
+    "review": "Verify an open 4 mm entry gap and a flat attachment surface.",
+    "code": "orca_cable_clip(8,2,14,4);",
+    "parts": [
+      {
+        "part": "",
+        "size_mm": [12, 12.66, 14],
+        "solids": 1,
+        "holes": []
+      }
+    ],
+    "components": [
+      "orca_cable_clip"
+    ]
+  },
+  {
+    "id": "dovetail",
+    "prompt": "Create a male dovetail rail, neck 8 mm, head 13 mm, depth 5 mm, extruded 25 mm along Z.",
+    "review": "Inspect the continuous flared trapezoid.",
+    "code": "orca_dovetail_joint(8,5,25,0);",
+    "parts": [
+      {
+        "part": "",
+        "size_mm": [13, 5, 25],
+        "solids": 1,
+        "holes": []
+      }
+    ],
+    "components": [
+      "orca_dovetail_joint"
+    ]
+  },
+  {
+    "id": "insert_pocket",
+    "prompt": "Make a 20 by 16 by 12 mm block for a threaded insert. Cut a centered 4.6 mm blind pocket 7 mm deep from the top with a 0.4 mm lead-in.",
+    "review": "Section must show 5 mm of floor remaining. The through-hole check does not measure blind pockets.",
+    "code": "difference(){cube([20, 16, 12]);translate([10, 8, 12])orca_threaded_insert(4.6,7,0.4);}",
+    "parts": [
+      {
+        "part": "",
+        "size_mm": [20, 16, 12],
+        "solids": 1,
+        "holes": []
+      }
+    ],
+    "components": [
+      "orca_threaded_insert"
+    ]
+  },
+  {
+    "id": "gusset",
+    "prompt": "Make a right triangular gusset with 28 mm run, 19 mm rise and 5 mm thickness along Y.",
+    "review": "Inspect the sloped face and right angle.",
+    "code": "orca_gusset(28,19,5);",
+    "parts": [
+      {
+        "part": "",
+        "size_mm": [28, 5, 19],
+        "solids": 1,
+        "holes": []
+      }
+    ],
+    "components": [
+      "orca_gusset"
+    ]
+  },
+  {
+    "id": "flanged_bush",
+    "prompt": "Create a concentric flanged bushing. Flange OD 26 mm, thickness 4 mm, barrel OD 14 mm, total length 18 mm, through bore 8.5 mm for an 8 mm shaft.",
+    "review": "Check that the barrel and flange form one solid.",
+    "code": "difference(){union(){cylinder(d=26,h=4,$fn=64);cylinder(d=14,h=18,$fn=64);}translate([0, 0, -1])cylinder(d=8.5,h=20,$fn=64);}",
+    "parts": [
+      {
+        "part": "",
+        "size_mm": [26, 26, 18],
+        "solids": 1,
+        "holes": [
+          {
+            "axis": "z",
+            "center_mm": [0, 0, 9],
+            "diameter_mm": 8.5,
+            "nominal_mm": 8
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "pin_socket",
+    "assembly": {
+      "placements": [{"part": "pin"}, {"part": "socket"}],
+      "pairs": [{"a": "pin", "b": "socket", "min_clearance_mm": 0.25, "insert_from_mm": [0, 0, 20], "samples": 5}]
+    },
+    "prompt": "Make two separate parts named socket and pin. Socket OD 16, height 12, bore 6.6 mm. Pin diameter 6, length 18 mm. Both centered on Z from z=0.",
+    "review": "Verify concentric insertion with 0.3 mm nominal radial gap. Physical fit remains untested.",
+    "code": "part=\"all\";if(part==\"socket\"||part==\"all\")orca_screw_boss(16,6.6,12);if(part==\"pin\")cylinder(d=6,h=18,$fn=48);if(part==\"all\")translate([20, 0, 0])cylinder(d=6,h=18,$fn=48);",
+    "parts": [
+      {
+        "part": "socket",
+        "size_mm": [16, 16, 12],
+        "solids": 1,
+        "holes": [
+          {
+            "axis": "z",
+            "center_mm": [0, 0, 6],
+            "diameter_mm": 6.6,
+            "nominal_mm": 6
+          }
+        ]
+      },
+      {
+        "part": "pin",
+        "size_mm": [6, 6, 18],
+        "solids": 1,
+        "holes": []
+      }
+    ],
+    "components": [
+      "orca_screw_boss"
+    ]
+  },
+  {
+    "id": "paired_rings",
+    "prompt": "Create two identical separate rings in one mesh. OD 12, ID 4.5, thickness 3 mm. Centers at (0,0) and (20,0) in XY.",
+    "review": "Two disconnected solids with 8 mm between them.",
+    "code": "for(x=[0,20])translate([x,0,0])orca_screw_boss(12,4.5,3);",
+    "parts": [
+      {
+        "part": "",
+        "size_mm": [32, 12, 3],
+        "solids": 2,
+        "holes": [
+          {
+            "axis": "z",
+            "center_mm": [0, 0, 1.5],
+            "diameter_mm": 4.5,
+            "nominal_mm": 4
+          },
+          {
+            "axis": "z",
+            "center_mm": [20, 0, 1.5],
+            "diameter_mm": 4.5,
+            "nominal_mm": 4
+          }
+        ]
+      }
+    ],
+    "components": [
+      "orca_screw_boss"
+    ]
+  },
+  {
+    "id": "fan_plate",
+    "prompt": "制作一块 60 × 60 × 3 毫米的风扇安装板。中心通孔直径 40 毫米，四角各有一个直径 3.4 毫米的 M3 通孔，孔心距相邻两边各 5 毫米。",
+    "review": "Check the center opening and all four mounting holes. Review the answer language separately.",
+    "code": "difference(){cube([60, 60, 3]);translate([30, 30, -1])cylinder(d=40,h=5,$fn=96);for(x=[5,55],y=[5,55])translate([x,y,-1])cylinder(d=3.4,h=5,$fn=48);}",
+    "parts": [
+      {
+        "part": "",
+        "size_mm": [60, 60, 3],
+        "solids": 1,
+        "holes": [
+          {
+            "axis": "z",
+            "center_mm": [30, 30, 1.5],
+            "diameter_mm": 40
+          },
+          {
+            "axis": "z",
+            "center_mm": [5, 5, 1.5],
+            "diameter_mm": 3.4,
+            "nominal_mm": 3
+          },
+          {
+            "axis": "z",
+            "center_mm": [5, 55, 1.5],
+            "diameter_mm": 3.4,
+            "nominal_mm": 3
+          },
+          {
+            "axis": "z",
+            "center_mm": [55, 5, 1.5],
+            "diameter_mm": 3.4,
+            "nominal_mm": 3
+          },
+          {
+            "axis": "z",
+            "center_mm": [55, 55, 1.5],
+            "diameter_mm": 3.4,
+            "nominal_mm": 3
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "stepped_mount",
+    "prompt": "Make an L bracket 40 by 26 by 25 mm, 4 mm thick. Put one 4.5 mm M4 hole in the foot at X=20 Y=17 and two 3.4 mm M3 holes through the upright parallel to Y at X=8 and 32, Z=16.",
+    "review": "Check the L shape and independent axes of all three holes.",
+    "code": "difference(){union(){cube([40, 26, 4]);cube([40, 4, 25]);}translate([20, 17, -1])cylinder(d=4.5,h=6,$fn=48);for(x=[8,32])translate([x,5,16])rotate([90, 0, 0])cylinder(d=3.4,h=6,$fn=48);}",
+    "parts": [
+      {
+        "part": "",
+        "size_mm": [40, 26, 25],
+        "solids": 1,
+        "holes": [
+          {
+            "axis": "z",
+            "center_mm": [20, 17, 2],
+            "diameter_mm": 4.5,
+            "nominal_mm": 4
+          },
+          {
+            "axis": "y",
+            "center_mm": [8, 2, 16],
+            "diameter_mm": 3.4,
+            "nominal_mm": 3
+          },
+          {
+            "axis": "y",
+            "center_mm": [32, 2, 16],
+            "diameter_mm": 3.4,
+            "nominal_mm": 3
+          }
+        ]
+      }
+    ]
+  }
+]

@@ -1,0 +1,17 @@
+[
+  {"calls": [
+    {"name":"get_model_features","arguments":{"object_id":"$object"}}
+  ]},
+  {"calls": [
+    {"name":"get_print_context","arguments":{"object_id":"$object"}},
+    {"name":"propose_settings","arguments":{
+      "schema_version":2,"context_id":"$settings","object_id":"$object","outcome":"propose_changes","explanation":"Use manual tree supports for this object.",
+      "changes":[{"key":"support_type","value":"tree(manual)","why":"Use manual tree supports for this object.","basis":"user_request","reference":"Use manual tree supports for this object.","impact":"medium"}]}},
+    {"risk":"not_now"},
+    {"name":"get_model_context","arguments":{}}
+  ]},
+  {"calls": [
+    {"risk":"confirm"},
+    {"name":"get_print_context","arguments":{"object_id":"$object"}}
+  ]}
+]

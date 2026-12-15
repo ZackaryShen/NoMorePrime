@@ -1,8 +1,8 @@
 #include "AIModelTools.hpp"
 #include "AIModelFeatures.hpp"
 #include "AIPrintAssistant.hpp"
+#include "AIPrintRisks.hpp"
 #include "Emboss.hpp"
-#include "CutUtils.hpp"
 #include "MeshBoolean.hpp"
 #include "QuadricEdgeCollapse.hpp"
 #include <openssl/sha.h>
@@ -111,7 +111,7 @@ ModelVolume& find_volume(ModelObject& object, const std::string& volume_id)
             return *volume;
     throw std::runtime_error("Specify a volume_id from get_model_context for this part.");
 }
-ModelInstance& instance(ModelObject& object, const json& parameters)
+ModelInstance& instance(const ModelObject& object, const json& parameters)
 {
     const auto wanted = parameters.value("instance_id", "");
     for (auto* item : object.instances)
@@ -119,11 +119,29 @@ ModelInstance& instance(ModelObject& object, const json& parameters)
             return *item;
     throw std::runtime_error("Specify the instance_id when an object has several instances.");
 }
-void replace_mesh(ModelVolume& volume, TriangleMesh mesh)
+const ModelObject& find_object(const Model& model, const std::string& object_id) { return find_object(const_cast<Model&>(model), object_id); }
+const ModelVolume& find_volume(const ModelObject& object, const std::string& volume_id)
 {
-    if (mesh.empty())
+    return find_volume(const_cast<ModelObject&>(object), volume_id);
+}
+void check_triangles(const std::string& operation, size_t triangles, const char* these_have)
+{
+    const size_t limit = edit_triangle_limit(operation);
+    if (limit > 0 && triangles > limit)
+        throw std::runtime_error("This operation takes up to " + std::to_string(limit) + " triangles, and " + these_have + " " +
+                                 std::to_string(triangles) + ". " +
+                                 (operation == "simplify" ?
+                                      "The slicer's own tool takes more: tell the user where it is (right-click the object, Simplify Model)." :
+                                      "Tell the user to simplify the object first (right-click the object, Simplify Model), then repeat "
+                                      "the operation."));
+}
+// A part given a new mesh does not work out its hull itself, so the hull comes with the mesh.
+void replace_mesh(ModelVolume& volume, std::shared_ptr<const TriangleMesh> mesh, std::shared_ptr<const TriangleMesh> hull)
+{
+    if (!mesh || mesh->empty())
         throw std::runtime_error("This operation produced empty geometry.");
-    volume.set_mesh(std::move(mesh));
+    volume.set_mesh(mesh);
+    volume.set_convex_hull(std::move(hull));
     volume.set_new_unique_id();
     volume.supported_facets.reset();
     volume.seam_facets.reset();
@@ -132,6 +150,13 @@ void replace_mesh(ModelVolume& volume, TriangleMesh mesh)
     volume.text_configuration.reset();
     volume.emboss_shape.reset();
     volume.get_object()->invalidate_bounding_box();
+}
+void replace_mesh(ModelVolume& volume, TriangleMesh mesh)
+{
+    if (mesh.empty())
+        throw std::runtime_error("This operation produced empty geometry.");
+    auto hull = std::make_shared<const TriangleMesh>(mesh.convex_hull_3d());
+    replace_mesh(volume, std::make_shared<const TriangleMesh>(std::move(mesh)), std::move(hull));
 }
 ModelVolumeType volume_type(const std::string& value)
 {
@@ -157,7 +182,8 @@ json model_tool_catalog()
     const auto part_type = enumeration({"part", "negative", "modifier", "support_blocker", "support_enforcer"});
     const json boolean   = {{"type", "boolean"}};
     add("transform",
-        "Move, rotate, scale, resize or mirror an object instance or a part. Units mm/degrees; rotation and scaling use the target centre.",
+        "Move, rotate, scale, resize or mirror an object instance or part about its centre. Move and size use mm, rotate uses degrees, "
+        "scale uses positive XYZ factors and mirror uses 1 (unchanged) or -1 (reflect) per axis.",
         {{"mode", enumeration({"move", "rotate", "scale", "size", "mirror"})},
          {"value", vector_schema(-10000, 10000)},
          {"instance_id", str()},
@@ -206,7 +232,8 @@ json model_tool_catalog()
         {{"filament_id", {{"type", "integer"}, {"minimum", 1}, {"maximum", 64}}}}, {"filament_id"});
     add("paint_surface",
         "Paint whole mesh facets on a face or within a world-space box: color, support, seam or fuzzy skin. Existing painting elsewhere is "
-        "preserved. Box selection uses triangle centres; use the native editor for precise brush strokes.",
+        "preserved. Set volume_id. Color painting needs filament_id unless erasing. For fuzzy_skin use paint or erase. "
+        "Box selection uses triangle centres. Use the native editor for precise brush strokes.",
         {{"channel", enumeration({"color", "support", "seam", "fuzzy_skin"})},
          {"state", enumeration({"paint", "enforce", "block", "erase"})},
          {"face", enumeration({"all", "top", "bottom", "front", "back", "left", "right"})},
@@ -259,14 +286,15 @@ json model_tool_catalog()
          {"instance_id", str()}},
         {"position_mm", "normal", "keep"});
     add("create_mix",
-        "Create a native mixed filament. Components are 1-based physical IDs; percentages sum to 100. Optionally assign it to "
+        "Create a native mixed filament. Use distinct 1-based physical IDs and positive integer percentages totalling 100. "
+        "Optionally assign it to "
         "object_id/volume_id. Gradient endpoints are first-component percentages across object height. Simple is the default for a pair; "
         "layer_cycle is the default for three or more components. Pattern tokens 1/2 refer to the first two components, higher tokens to "
         "physical filament IDs. Mixing is a print recipe, not merely a display color.",
         {{"components",
           {{"type", "array"}, {"items", {{"type", "integer"}, {"minimum", 1}, {"maximum", 64}}}, {"minItems", 2}, {"maxItems", 16}}},
          {"percentages",
-          {{"type", "array"}, {"items", {{"type", "integer"}, {"minimum", 0}, {"maximum", 100}}}, {"minItems", 2}, {"maxItems", 16}}},
+          {{"type", "array"}, {"items", {{"type", "integer"}, {"minimum", 1}, {"maximum", 99}}}, {"minItems", 2}, {"maxItems", 16}}},
          {"distribution", enumeration({"layer_cycle", "simple"})},
          {"pattern", str()},
          {"gradient", boolean},
@@ -643,6 +671,127 @@ ModelVolume& add_text(ModelObject& object, const ModelOperation& operation, cons
 }
 } // namespace
 
+size_t solid_triangles(const ModelObject& object)
+{
+    size_t triangles = 0;
+    for (const auto* volume : object.volumes)
+        if (volume->is_model_part() || volume->type() == ModelVolumeType::NEGATIVE_VOLUME)
+            triangles += volume->mesh().facets_count();
+    return triangles;
+}
+
+size_t edit_triangle_limit(const std::string& operation)
+{
+    return operation == "simplify" ? MAX_SIMPLIFY_TRIANGLES :
+           operation == "boolean" ? MAX_BOOLEAN_TRIANGLES :
+           operation == "cut" ? MAX_CUT_TRIANGLES :
+           operation == "add_text" || operation == "edit_text" ? MAX_TEXT_TRIANGLES :
+                                                                 0;
+}
+
+bool MeshWork::same(const MeshWork& rhs) const
+{
+    if (cut || rhs.cut)
+        return cut && rhs.cut && cut->same(*rhs.cut);
+    return operation == rhs.operation && mesh == rhs.mesh && other == rhs.other && mode == rhs.mode &&
+           reduction_percent == rhs.reduction_percent && other_to_mesh.isApprox(rhs.other_to_mesh);
+}
+
+std::optional<MeshWork> mesh_work(const Model& model, const ModelOperation& operation)
+{
+    const auto& action = operation.operation;
+    if (action != "simplify" && action != "boolean" && action != "cut")
+        return std::nullopt;
+    const auto& p      = operation.parameters;
+    const auto& object = find_object(model, operation.object_id);
+    MeshWork work;
+    work.operation = action;
+    if (action == "cut") {
+        check_triangles(action, solid_triangles(object), "this object's solid parts have");
+        const auto& inst = instance(object, p);
+        const Vec3d normal = vector_value(p, "normal");
+        if (normal.norm() < 1e-6)
+            throw std::runtime_error("The cut normal cannot be zero.");
+        // The native cut gizmo places its plane relative to the instance's offset.
+        const Transform3d plane = Emboss::create_transformation_onto_surface(vector_value(p, "position_mm") - inst.get_offset(), normal.normalized());
+        const int index = int(std::find(object.instances.begin(), object.instances.end(), &inst) - object.instances.begin());
+        ModelObjectCutAttributes flags;
+        if (p.at("keep") != "lower")
+            flags = flags | ModelObjectCutAttribute::KeepUpper;
+        if (p.at("keep") != "upper")
+            flags = flags | ModelObjectCutAttribute::KeepLower;
+        work.cut = std::make_shared<const Cut::PlaneInput>(Cut::plane_input(object, index, plane, flags));
+        return work;
+    }
+    const auto& volume = find_volume(object, operation.volume_id);
+    work.mesh      = volume.mesh_ptr();
+    if (action == "simplify") {
+        work.reduction_percent = p.at("reduction_percent").get<double>();
+        check_triangles(action, work.mesh->facets_count(), "this part has");
+        return work;
+    }
+    const auto& other = find_volume(object, p.at("other_volume_id"));
+    if (&volume == &other)
+        throw std::runtime_error("Choose two different parts for a boolean operation.");
+    if (!volume.is_model_part())
+        throw std::runtime_error("Choose a solid model part as the boolean result target.");
+    work.other         = other.mesh_ptr();
+    work.other_to_mesh = volume.get_matrix().inverse() * other.get_matrix();
+    work.mode          = p.at("mode").get<std::string>();
+    check_triangles(action, work.mesh->facets_count() + work.other->facets_count(), "these two parts have");
+    return work;
+}
+
+size_t WorkedMesh::triangles() const
+{
+    if (!cut)
+        return mesh->facets_count();
+    size_t total = 0;
+    for (const auto& part : cut->parts)
+        for (const auto* half : {&part.upper, &part.lower})
+            if (half->mesh)
+                total += half->mesh->facets_count();
+    return total;
+}
+
+WorkedMesh work_mesh(const MeshWork& work, const std::function<void()>& throw_on_cancel)
+{
+    if (work.cut) {
+        WorkedMesh worked;
+        worked.from = work;
+        worked.cut  = std::make_shared<const Cut::PlaneResult>(Cut::prepare_plane(*work.cut, throw_on_cancel));
+        return worked;
+    }
+    TriangleMesh result;
+    if (work.operation == "simplify") {
+        auto       mesh   = work.mesh->its;
+        const auto target = uint32_t(std::max(4., mesh.indices.size() * (1. - work.reduction_percent / 100.)));
+        its_quadric_edge_collapse(mesh, target, nullptr, throw_on_cancel);
+        result = TriangleMesh(std::move(mesh));
+    } else {
+        auto b = *work.other;
+        b.transform(work.other_to_mesh, true);
+        result = *work.mesh;
+        if (throw_on_cancel)
+            throw_on_cancel();
+        if (work.mode == "union")
+            MeshBoolean::cgal::plus(result, b);
+        else if (work.mode == "difference")
+            MeshBoolean::cgal::minus(result, b);
+        else
+            MeshBoolean::cgal::intersect(result, b);
+    }
+    if (result.empty())
+        throw std::runtime_error("This operation produced empty geometry.");
+    if (throw_on_cancel)
+        throw_on_cancel();
+    WorkedMesh worked;
+    worked.from = work;
+    worked.hull = std::make_shared<const TriangleMesh>(result.convex_hull_3d());
+    worked.mesh = std::make_shared<const TriangleMesh>(std::move(result));
+    return worked;
+}
+
 PreparedModelEdit prepare_model_edit(const Model&                    original,
                                      const MixedFilamentManager&     mixes,
                                      const std::vector<std::string>& colors,
@@ -650,7 +799,8 @@ PreparedModelEdit prepare_model_edit(const Model&                    original,
                                      const std::string&              resources,
                                      const std::optional<Vec3d>&     new_object_plate_center,
                                      const DynamicPrintConfig*       object_settings,
-                                     const FeatureReport*            features)
+                                     const FeatureReport*            features,
+                                     const WorkedMesh*               worked)
 {
     // The same strict validation applies to model proposals and offline callers.
     parse_model_operation({{"context_id", operation.context_id},
@@ -761,7 +911,8 @@ PreparedModelEdit prepare_model_edit(const Model&                    original,
                     throw std::runtime_error("Select a build plate before creating an object without an explicit position.");
                 default_position = *new_object_plate_center + Vec3d(0., 0., size.z() / 2.);
             } else
-                default_position = object->bounding_box_exact().center();
+                // The whole object's bounds can span several copies on different plates.
+                default_position = object->instance_bounding_box(inst).center();
         }
         const auto position = vector_value(p, "position_mm", default_position);
         auto*      volume   = object->add_volume(std::move(mesh), volume_type(p.value("type", "part")), false);
@@ -776,21 +927,15 @@ PreparedModelEdit prepare_model_edit(const Model&                    original,
     }
     auto& object             = find_object(edit.model, operation.object_id);
     edit.result["object_id"] = operation.object_id;
-    size_t triangles         = 0;
-    for (const auto* volume : object.volumes)
-        triangles += volume->mesh().facets_count();
-    if ((action == "boolean" || action == "simplify" || action == "cut" || action == "add_text" || action == "edit_text") &&
-        triangles > 500000)
-        throw std::runtime_error("Use the native editor for this operation on meshes over 500,000 triangles.");
+    if (action == "add_text" || action == "edit_text")
+        check_triangles(action, solid_triangles(object), "this object's solid parts have");
     if (action == "add_text" || action == "edit_text") {
         edit.result["volume_id"] = id(add_text(object, operation, resources).id());
     } else if (action == "transform") {
         auto&        inst   = instance(object, p);
         ModelVolume* part   = operation.volume_id.empty() ? nullptr : &find_volume(object, operation.volume_id);
         const auto   world  = part ? Transform3d(inst.get_matrix() * part->get_matrix()) : inst.get_matrix();
-        const auto   bounds = part ? part->mesh().transformed_bounding_box(world) :
-                                     object.instance_bounding_box(size_t(std::find(object.instances.begin(), object.instances.end(), &inst) -
-                                                                         object.instances.begin()));
+        const auto   bounds = part ? part->mesh().transformed_bounding_box(world) : object.instance_bounding_box(inst);
         Vec3d        value  = vector_value(p, "value");
         const auto   mode   = p.at("mode").get<std::string>();
         Transform3d  delta  = Transform3d::Identity();
@@ -1009,7 +1154,12 @@ PreparedModelEdit prepare_model_edit(const Model&                    original,
                 throw std::runtime_error("Choose a modifier volume.");
         }
         if (!blocker) {
-            volume->config.assign_config(prepare_modifier_settings(*object_settings, volume->config.get(), p.at("settings")));
+            auto candidate = prepare_modifier_settings(*object_settings, volume->config.get(), p.at("settings"));
+            if (p.at("settings").contains("wipe_on_loops") && candidate.has("wipe_on_loops") && candidate.opt_bool("wipe_on_loops") &&
+                !(volume->config.get().has("wipe_on_loops") && volume->config.get().opt_bool("wipe_on_loops")) &&
+                object_settings->has("printable_height"))
+                check_loop_wipe(object, object_settings->opt_float("printable_height"));
+            volume->config.assign_config(std::move(candidate));
             json applied = json::object(), split = json::array();
             for (const auto& key : volume->config.keys()) {
                 applied[key] = setting_value(volume->config.get(), key);
@@ -1039,46 +1189,26 @@ PreparedModelEdit prepare_model_edit(const Model&                    original,
             throw std::runtime_error("This part has no disconnected components.");
         edit.result["parts"] = volume.split(unsigned(std::max(size_t(1), colors.size())));
         object.invalidate_bounding_box();
-    } else if (action == "simplify") {
-        auto&      volume = find_volume(object, operation.volume_id);
-        auto       mesh   = volume.mesh().its;
-        const auto target = uint32_t(std::max(4., mesh.indices.size() * (1. - p.at("reduction_percent").get<double>() / 100.)));
-        its_quadric_edge_collapse(mesh, target);
-        replace_mesh(volume, TriangleMesh(std::move(mesh)));
-    } else if (action == "boolean") {
-        auto& volume = find_volume(object, operation.volume_id);
-        auto& other  = find_volume(object, p.at("other_volume_id"));
-        if (&volume == &other)
-            throw std::runtime_error("Choose two different parts for a boolean operation.");
-        if (!volume.is_model_part())
-            throw std::runtime_error("Choose a solid model part as the boolean result target.");
-        auto a = volume.mesh(), b = other.mesh();
-        b.transform(volume.get_matrix().inverse() * other.get_matrix(), true);
-        const auto mode = p.at("mode").get<std::string>();
-        if (mode == "union")
-            MeshBoolean::cgal::plus(a, b);
-        else if (mode == "difference")
-            MeshBoolean::cgal::minus(a, b);
-        else
-            MeshBoolean::cgal::intersect(a, b);
-        replace_mesh(volume, std::move(a));
-        object.delete_volume(size_t(std::find(object.volumes.begin(), object.volumes.end(), &other) - object.volumes.begin()));
+    } else if (action == "simplify" || action == "boolean") {
+        // The copy shares its meshes with the model, so work done beforehand names the same ones.
+        const auto work = *mesh_work(edit.model, operation);
+        if (worked && !worked->from.same(work))
+            throw std::runtime_error("The parts changed while this operation was being worked out. Read get_model_context again and "
+                                     "repeat it.");
+        const auto done = worked ? *worked : work_mesh(work);
+        replace_mesh(find_volume(object, operation.volume_id), done.mesh, done.hull);
+        if (action == "boolean") {
+            auto& other = find_volume(object, p.at("other_volume_id"));
+            object.delete_volume(size_t(std::find(object.volumes.begin(), object.volumes.end(), &other) - object.volumes.begin()));
+        }
     } else if (action == "cut") {
-        auto& inst   = instance(object, p);
-        Vec3d normal = vector_value(p, "normal");
-        if (normal.norm() < 1e-6)
-            throw std::runtime_error("The cut normal cannot be zero.");
-        // Cut places its plane relative to the instance's offset, as the cut gizmo does.
-        Transform3d plane = Emboss::create_transformation_onto_surface(vector_value(p, "position_mm") - inst.get_offset(), normal.normalized());
-        ModelObjectCutAttributes flags;
-        const auto               keep = p.at("keep").get<std::string>();
-        if (keep != "lower")
-            flags = flags | ModelObjectCutAttribute::KeepUpper;
-        if (keep != "upper")
-            flags = flags | ModelObjectCutAttribute::KeepLower;
-        Cut cutter(&object, int(std::find(object.instances.begin(), object.instances.end(), &inst) - object.instances.begin()), plane,
-                   flags);
-        const auto& cut_objects = cutter.perform_with_plane();
+        const auto work = *mesh_work(edit.model, operation);
+        if (worked && (!worked->cut || !worked->from.same(work)))
+            throw std::runtime_error("The parts changed while this operation was being worked out. Read get_model_context again and "
+                                     "repeat it.");
+        const auto& input = *work.cut;
+        Cut cutter(&object, input.instance, input.plane, input.attributes);
+        const auto& cut_objects = cutter.perform_with_plane(worked ? worked->cut.get() : nullptr);
         if (cut_objects.empty())
             throw std::runtime_error("The cut produced no geometry.");
         for (const auto* cut : cut_objects)

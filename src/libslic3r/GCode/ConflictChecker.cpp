@@ -1,11 +1,10 @@
 #include "ConflictChecker.hpp"
 
 #include <tbb/parallel_for.h>
-#include <tbb/concurrent_vector.h>
 
+#include <algorithm>
 #include <map>
 #include <functional>
-#include <atomic>
 
 namespace Slic3r {
 
@@ -86,58 +85,67 @@ inline Grids line_rasterization(const Line &line, int64_t xdist = scale_(1), int
 }
 } // namespace RasterizationImpl
 
-void LinesBucketQueue::emplace_back_bucket(ExtrusionLayers &&els, const void *objPtr, Point offset)
+namespace {
+// Record each layer's actual vertical interval. The next layer in another
+// object may be above a gap, or may start partway through this layer.
+struct PrintedLayer
 {
-    auto oldSize = line_buckets.capacity();
-    line_buckets.emplace_back(std::move(els), objPtr, offset);
-    auto newSize = line_buckets.capacity();
-    // Since line_bucket_ptr_queue is storing pointers into line_buckets,
-    // we need to handle the case where the capacity changes since that makes
-    // the existing pointers invalid
-    if (oldSize == newSize) {
-        line_bucket_ptr_queue.push(&line_buckets.back());
-    }
-    else { // pointers change, create a new queue from scratch
-        decltype(line_bucket_ptr_queue) newQueue;
-        for (LinesBucket &bucket : line_buckets) { newQueue.push(&bucket); }
-        std::swap(line_bucket_ptr_queue, newQueue);
-    }
-}
+    const void*    owner;
+    Point          offset;
+    ExtrusionLayer extrusion;
+};
 
-// remove lowest and get the current bottom z
-float LinesBucketQueue::getCurrBottomZ()
+struct ConflictSlice
 {
-    auto lowest = line_bucket_ptr_queue.top();
-    line_bucket_ptr_queue.pop();
-    float                      layerBottomZ = lowest->curBottomZ();
-    std::vector<LinesBucket *> lowests;
-    lowests.push_back(lowest);
+    coordf_t                         bottom_z;
+    std::vector<const PrintedLayer*> layers;
+    ConflictComputeOpt               conflict;
 
-    while (line_bucket_ptr_queue.empty() == false && std::abs(line_bucket_ptr_queue.top()->curBottomZ() - lowest->curBottomZ()) < EPSILON) {
-        lowests.push_back(line_bucket_ptr_queue.top());
-        line_bucket_ptr_queue.pop();
-    }
+    ConflictComputeOpt check() const
+    {
+        if (layers.size() < 2 || std::all_of(layers.begin() + 1, layers.end(),
+                [&](const PrintedLayer* layer) { return layer->owner == layers.front()->owner; }))
+            return {};
 
-    for (LinesBucket *bp : lowests) {
-        float prevZ = bp->curBottomZ();
-        bp->raise();
-        if (bp->curBottomZ() == prevZ) continue;
-        if (bp->valid()) { line_bucket_ptr_queue.push(bp); }
-    }
-    return layerBottomZ;
-}
-
-LineWithIDs LinesBucketQueue::getCurLines() const
-{
-    LineWithIDs lines;
-    for (const LinesBucket &bucket : line_buckets) {
-        if (bucket.valid()) {
-            LineWithIDs tmpLines = bucket.curLines();
-            lines.insert(lines.end(), tmpLines.begin(), tmpLines.end());
+        LineWithIDs lines;
+        for (const PrintedLayer* layer : layers) {
+            for (const ExtrusionPath& path : layer->extrusion.paths) {
+                if (path.is_force_no_extrusion())
+                    continue;
+                for (Line& line : path.polyline.lines()) {
+                    line.translate(layer->offset);
+                    lines.emplace_back(line, layer->owner, path.role());
+                }
+            }
         }
+        return ConflictChecker::find_inter_of_lines(lines);
     }
-    return lines;
+};
+
+// A new overlap can only begin at a layer bottom. Ignore roundoff at
+// touching faces and preserve the original object/region order within a slice.
+std::vector<ConflictSlice> conflict_slices(const std::vector<PrintedLayer>& layers)
+{
+    std::vector<coordf_t> starts;
+    starts.reserve(layers.size());
+    for (const PrintedLayer& layer : layers)
+        starts.push_back(layer.extrusion.bottom_z);
+    std::sort(starts.begin(), starts.end());
+
+    std::vector<ConflictSlice> slices;
+    for (coordf_t z : starts)
+        if (slices.empty() || z - slices.back().bottom_z >= EPSILON)
+            slices.push_back({z, {}, {}});
+
+    for (const PrintedLayer& layer : layers) {
+        auto slice = std::lower_bound(slices.begin(), slices.end(), layer.extrusion.bottom_z,
+            [](const ConflictSlice& s, coordf_t z) { return z - s.bottom_z >= EPSILON; });
+        for (; slice != slices.end() && layer.extrusion.top_z - slice->bottom_z > EPSILON; ++slice)
+            slice->layers.push_back(&layer);
+    }
+    return slices;
 }
+} // namespace
 
 void getExtrusionPathsFromEntity(const ExtrusionEntityCollection *entity, ExtrusionPaths &paths)
 {
@@ -163,9 +171,8 @@ ExtrusionLayers getExtrusionPathsFromLayer(const LayerRegionPtrs layerRegionPtrs
     perimeters.resize(layerRegionPtrs.size());
     int i = 0;
     for (LayerRegion *regionPtr : layerRegionPtrs) {
-        perimeters[i].layer    = regionPtr->layer();
         perimeters[i].bottom_z = regionPtr->layer()->bottom_z();
-        perimeters[i].height   = regionPtr->layer()->height;
+        perimeters[i].top_z    = regionPtr->layer()->print_z;
         getExtrusionPathsFromEntity(&regionPtr->perimeters, perimeters[i].paths);
         getExtrusionPathsFromEntity(&regionPtr->fills, perimeters[i].paths);
         ++i;
@@ -177,9 +184,8 @@ ExtrusionLayer getExtrusionPathsFromSupportLayer(SupportLayer *supportLayer)
 {
     ExtrusionLayer el;
     getExtrusionPathsFromEntity(&supportLayer->support_fills, el.paths);
-    el.layer    = supportLayer;
     el.bottom_z = supportLayer->bottom_z();
-    el.height   = supportLayer->height;
+    el.top_z    = supportLayer->print_z;
     return el;
 }
 
@@ -221,44 +227,41 @@ ConflictResultOpt ConflictChecker::find_inter_of_lines_in_diff_objs(PrintObjectP
                                                                     std::optional<const FakeWipeTower *> wtdptr) // find the first intersection point of lines in different objects
 {
     if (objs.size() <= 1 && !wtdptr) { return {}; }
-    LinesBucketQueue conflictQueue;
+    std::vector<PrintedLayer> layers;
+    const auto append = [&](ExtrusionLayers& stack, const void* owner, Point offset) {
+        for (ExtrusionLayer& layer : stack)
+            if (!layer.paths.empty())
+                layers.push_back({owner, offset, std::move(layer)});
+    };
 
-    if (wtdptr.has_value()) { // wipe tower at 0 by default
-        ExtrusionLayers wtels = wtdptr.value()->getTrueExtrusionLayersFromWipeTower();
-        conflictQueue.emplace_back_bucket(std::move(wtels), wtdptr.value(), {wtdptr.value()->plate_origin.x(), wtdptr.value()->plate_origin.y()});
+    if (wtdptr) {
+        const auto* tower = *wtdptr;
+        auto walls = tower->getTrueExtrusionLayersFromWipeTower();
+        append(walls, tower, {tower->plate_origin.x(), tower->plate_origin.y()});
     }
-    for (PrintObject *obj : objs) {
-        auto layers = getAllLayersExtrusionPathsFromObject(obj);
-        conflictQueue.emplace_back_bucket(std::move(layers.perimeters), obj, obj->instances().front().shift);
-        conflictQueue.emplace_back_bucket(std::move(layers.support), obj, obj->instances().front().shift);
-    }
-
-    std::vector<LineWithIDs> layersLines;
-    std::vector<float>       bottomZs;
-    while (conflictQueue.valid()) {
-        LineWithIDs lines = conflictQueue.getCurLines();
-        float curBottomZ = conflictQueue.getCurrBottomZ();
-        bottomZs.push_back(curBottomZ);
-        layersLines.push_back(std::move(lines));
+    for (PrintObject* obj : objs) {
+        auto paths = getAllLayersExtrusionPathsFromObject(obj);
+        const Point offset = obj->instances().front().shift;
+        append(paths.perimeters, obj, offset);
+        append(paths.support, obj, offset);
     }
 
-    bool                                                          find = false;
-    tbb::concurrent_vector<std::pair<ConflictComputeResult, float>> conflict;
-    tbb::parallel_for(tbb::blocked_range<size_t>(0, layersLines.size()), [&](tbb::blocked_range<size_t> range) {
-        for (size_t i = range.begin(); i < range.end(); i++) {
-            auto interRes = find_inter_of_lines(layersLines[i]);
-            if (interRes.has_value()) {
-                find = true;
-                conflict.emplace_back(interRes.value(), bottomZs[i]);
+    // Workers own disjoint slices in increasing Z order. Only the first
+    // intersection per range can win, regardless of task completion order.
+    auto slices = conflict_slices(layers);
+    tbb::parallel_for(tbb::blocked_range<size_t>(0, slices.size()), [&](tbb::blocked_range<size_t> range) {
+        for (size_t i = range.begin(); i < range.end(); ++i) {
+            slices[i].conflict = slices[i].check();
+            if (slices[i].conflict)
                 break;
-            }
         }
     });
 
-    if (find) {
-        const void *ptr1           = conflict[0].first._obj1;
-        const void *ptr2           = conflict[0].first._obj2;
-        float       conflictPrintZ = conflict[0].second;
+    const auto first = std::find_if(slices.begin(), slices.end(), [](const ConflictSlice& s) { return s.conflict.has_value(); });
+    if (first != slices.end()) {
+        const void* ptr1 = first->conflict->_obj1;
+        const void* ptr2 = first->conflict->_obj2;
+        const float conflictPrintZ = static_cast<float>(first->bottom_z);
         if (wtdptr.has_value()) {
             const FakeWipeTower *wtdp = wtdptr.value();
             if (ptr1 == wtdp || ptr2 == wtdp) {

@@ -69,6 +69,18 @@ TEST_CASE("Assistant Markdown does not load HTML images files or executable link
     CHECK_FALSE(AI::chat_markdown_web_link("setting:layer_height"));
 }
 
+TEST_CASE("Assistant Markdown links only the matching label", "[AIPrintAssistant][fast]")
+{
+    const auto html = AI::chat_markdown_html(
+        "[PLA] see [Layer height](setting:layer_height) or [manual [v2]](https://example.org/help).\n\n"
+        "![placeholder] [Preview](view:preview)\n\n"
+        "[Close \\] or `]`](https://example.org/brackets)");
+    CHECK(html.find("[PLA] see <a href=\"setting:layer_height\">Layer height</a>") != std::string::npos);
+    CHECK(html.find("<a href=\"https://example.org/help\">manual [v2]</a>") != std::string::npos);
+    CHECK(html.find("![placeholder] <a href=\"view:preview\">Preview</a>") != std::string::npos);
+    CHECK(html.find("<a href=\"https://example.org/brackets\">Close ] or <tt>]</tt></a>") != std::string::npos);
+}
+
 TEST_CASE("Assistant tables preserve escaped and inline-code pipes and adapt to narrow panels", "[AIPrintAssistant][fast]")
 {
     const std::string text   = "| Setting | Value | Why |\n| :--- | :---: | ---: |\n| `a|b` | x\\|y | A reason |\n";
@@ -112,4 +124,45 @@ TEST_CASE("Assistant Markdown supports nested lists quotes and incomplete stream
     wrapped.code_columns = 16;
     const auto code      = AI::chat_markdown_html("```\n\n1234567890123456é尾\n```", wrapped);
     CHECK(code.find("<tt><br>1234567890123456<br>é尾</tt>") != std::string::npos);
+}
+
+TEST_CASE("Assistant Markdown gives Chinese text and long keys places to break", "[AIPrintAssistant][fast]")
+{
+    // wxHtml breaks lines at spaces only: without these a Chinese sentence is one word, cut off at the edge.
+    const auto sentence = AI::chat_markdown_html("设置支撑。");
+    CHECK(sentence.find("<p>设<wbr>置<wbr>支<wbr>撑。</p>") != std::string::npos);
+    // Nothing breaks before closing punctuation or after an opening bracket or quote.
+    const auto brackets = AI::chat_markdown_html("用（树状）支撑，“好”吗？");
+    CHECK(brackets.find("用<wbr>（树<wbr>状）<wbr>支<wbr>撑，<wbr>“好”<wbr>吗？") != std::string::npos);
+    // A key or a number between Chinese characters can go to the next line whole.
+    const auto mixed = AI::chat_markdown_html("把enable_support设为10mm");
+    CHECK(mixed.find("把<wbr>enable_support<wbr>设<wbr>为<wbr>10mm") != std::string::npos);
+
+    // Words stay whole; only text that may not fit a line is given places to break, after its joints.
+    const auto keys = AI::chat_markdown_html("Set `enable_support` and `support_interface_bottom_layers_extra_spacing`.");
+    CHECK(keys.find("<tt>enable_support</tt>") != std::string::npos);
+    CHECK(keys.find("<tt>support_<wbr>interface_<wbr>bottom_<wbr>layers_<wbr>extra_<wbr>spacing</tt>") != std::string::npos);
+    const auto unbroken = AI::chat_markdown_html(std::string(40, 'a'));
+    CHECK(unbroken.find("<p>" + std::string(16, 'a') + "<wbr>" + std::string(16, 'a') + "<wbr>" + std::string(8, 'a') + "</p>") != std::string::npos);
+    CHECK(AI::chat_markdown_html("An ordinary sentence of short words.").find("<wbr>") == std::string::npos);
+
+    // A link's address is never touched: only the words shown for it.
+    const auto links = AI::chat_markdown_html("[设置](setting:enable_support) [docs](https://example.com/a/very/long/path/that/goes/on/and/on)");
+    CHECK(links.find("<a href=\"setting:enable_support\">设<wbr>置</a>") != std::string::npos);
+    CHECK(links.find("<a href=\"https://example.com/a/very/long/path/that/goes/on/and/on\">docs</a>") != std::string::npos);
+    // Markup is still escaped inside text that gets places to break.
+    const auto escaped = AI::chat_markdown_html("写<b>和&");
+    CHECK(escaped.find("写<wbr>&lt;b&gt;<wbr>和<wbr>&amp;") != std::string::npos);
+}
+
+TEST_CASE("Assistant code blocks count a Chinese character as two columns", "[AIPrintAssistant][fast]")
+{
+    AI::ChatMarkdownStyle style;
+    style.code_columns = 16;
+    const auto wide    = AI::chat_markdown_html("```\n一二三四五六七八九十\n```", style);
+    CHECK(wide.find("一二三四五六七八<br>九十") != std::string::npos);
+    const auto narrow = AI::chat_markdown_html("```\n" + std::string(20, 'x') + "\n```", style);
+    CHECK(narrow.find(std::string(16, 'x') + "<br>" + std::string(4, 'x')) != std::string::npos);
+    // Code is never given other places to break: its lines are cut at the column, as before.
+    CHECK(wide.find("<wbr>") == std::string::npos);
 }

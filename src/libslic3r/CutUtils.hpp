@@ -5,6 +5,7 @@
 #include "Point.hpp"
 #include "Model.hpp"
 
+#include <functional>
 #include <vector>
 
 namespace Slic3r {
@@ -55,7 +56,37 @@ public:
         bool is_modifier;
     };
 
-    const ModelObjectPtrs& perform_with_plane();
+    // Only the geometry of a plane cut can run off the main thread. Object creation,
+    // instance placement, modifiers and connectors stay in perform_with_plane().
+    struct PlaneInput
+    {
+        struct Part
+        {
+            std::shared_ptr<const TriangleMesh> mesh;
+            Transform3d                         matrix;
+        };
+        std::vector<Part>        parts;
+        Transform3d              instance_matrix, plane;
+        ModelObjectCutAttributes attributes;
+        int                      instance;
+
+        bool same(const PlaneInput& other) const;
+    };
+    struct PlaneResult
+    {
+        struct Half
+        {
+            std::shared_ptr<const TriangleMesh> mesh, hull;
+            Vec3d                               center = Vec3d::Zero();
+        };
+        struct Part { Half upper, lower; };
+        PlaneInput        from;
+        std::vector<Part> parts;
+    };
+
+    static PlaneInput plane_input(const ModelObject& object, int instance, const Transform3d& plane, ModelObjectCutAttributes attributes);
+    static PlaneResult prepare_plane(const PlaneInput& input, const std::function<void()>& throw_on_cancel);
+    const ModelObjectPtrs& perform_with_plane(const PlaneResult* prepared = nullptr);
     const ModelObjectPtrs& perform_by_contour(std::vector<Part> parts, int dowels_count);
     const ModelObjectPtrs& perform_with_groove(const Groove& groove, const Transform3d& rotation_m, bool keep_as_parts = false);
 

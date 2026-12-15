@@ -1,0 +1,20 @@
+[
+  {
+    "calls": [
+      { "name": "generate_model",
+        "arguments": { "name": "T handle", "object_id": "",
+          "code": "// Drawn standing on its stem: the application lays it down.\ntranslate([15, 0, 0]) cube([10, 10, 20]);\ntranslate([0, 0, 20]) cube([40, 10, 5]);\n" } },
+      { "name": "generate_model",
+        "arguments": { "name": "Case", "object_id": "", "parts": ["box", "lid"],
+          "code": "part = \"all\";\nmodule box() { difference() { cube([40, 30, 20]); translate([2, 2, 2]) cube([36, 26, 20]); } }\nmodule lid() { cube([40, 30, 2]); translate([2.2, 2.2, 2]) difference() { cube([35.6, 25.6, 2]); translate([1.6, 1.6, -1]) cube([32.4, 22.4, 4]); } }\nif (part == \"box\") box();\nif (part == \"lid\") lid();\nif (part == \"all\") { box(); translate([0, 0, 30]) lid(); }\n" } },
+      { "name": "get_print_context", "arguments": {} },
+      { "name": "propose_settings",
+        "arguments": { "schema_version": 2, "context_id": "$settings", "object_id": "", "outcome": "propose_changes",
+          "explanation": "Supports on for the whole plate, to see in the sliced file that designs the check calls printable get none.",
+          "changes": [
+            { "key": "enable_support", "value": true, "why": "To check the printability check against the slicer's own supports.", "basis": "user_request", "reference": "turn supports on", "impact": "medium" }
+          ] } },
+      { "name": "get_model_context", "arguments": {} }
+    ]
+  }
+]

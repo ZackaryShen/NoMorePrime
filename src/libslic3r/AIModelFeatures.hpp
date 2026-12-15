@@ -22,11 +22,17 @@ struct FeatureParams
     double line_width         = 0.42; // outer wall
     double nozzle_diameter    = 0.4;
     double support_angle      = 30.;  // degrees from horizontal
+    double support_width      = 0.42; // default extrusion width used to filter overhangs
+    bool   tree_support       = true;
+    bool   remove_small_overhangs = true;
     double ear_max_angle      = 125.; // brim_ears_max_angle
     double ear_detection      = 1.;   // brim_ears_detection_length
     int    shell_layers       = 6;    // top + bottom
 };
 FeatureParams feature_params(const DynamicPrintConfig& config);
+// A compact set of dimensions for designing a part. min_wall_mm is a three-line design
+// target, independent of how many wall loops are requested by the process.
+nlohmann::json design_profile(const DynamicPrintConfig& config, double printable_height);
 
 // A feature's outline between two heights.
 struct FeatureSlab
@@ -54,6 +60,10 @@ struct FeatureReport
     // The object's solid layer by layer, as the slicer plans the layers: what a
     // modifier is fitted to. World XY, scaled.
     std::vector<FeatureSlab>  solid;
+    // Triangles in the solid parts.
+    size_t triangles = 0;
+    // Milliseconds each stage of the detection took, in order.
+    std::vector<std::pair<std::string, double>> phase_ms;
 };
 
 // Detects geometric features of one instance of an object in world coordinates,
@@ -66,7 +76,34 @@ FeatureReport detect_model_features(const ModelObject&           object,
 // Changes whenever detection could give a different result: geometry, where a
 // part stands in the world or a configuration value the detectors use.
 std::uint64_t  feature_geometry_key(const ModelObject& object, size_t instance, const DynamicPrintConfig& config);
-// Compact report for the assistant: at most `limit` features of each kind.
+// Compact report for the assistant: at most `limit` features of each kind, the largest first,
+// and at most MAX_LISTED_FEATURES in all. When the kinds asked for hold more, each kind lists
+// fewer, and the report says so in listed_per_kind.
+inline constexpr size_t MAX_LISTED_FEATURES = 96;
+// The most triangles in an object's solid parts that features are read from.
+// Five million take about a quarter of a minute on a desktop of 2024, in the background.
+inline constexpr size_t MAX_FEATURE_TRIANGLES = 5000000;
+
+// What the fixed rules make of a report, the same on every run: the assistant reads it as advice in the
+// report, and the application's own checks read it here.
+struct FeatureAdvice
+{
+    struct Reason
+    {
+        std::string feature; // its id
+        std::string reason;  // overhang_steeper_than_deg, bridge_longer_than_mm or starts_in_mid_air
+    };
+    bool supports_needed = false;
+    // The object's name says it tests what the printer can do, which it shows only without supports.
+    bool                     test_piece = false;
+    std::vector<Reason>      because;  // every reason supports are needed, however many the report lists
+    std::vector<std::string> cavities; // enclosed cavities, largest first: supports in them cannot be taken out
+    nlohmann::json           json;     // the advice as get_model_features gives it
+};
+FeatureAdvice feature_advice(const FeatureReport& report);
+// Design feedback uses the report's print-oriented XYZ frame in mm. It does not re-centre the part.
+// The most significant example of each kind comes first. At most 12 examples in all.
+nlohmann::json design_feature_feedback(const FeatureReport& report, size_t limit = 6);
 nlohmann::json feature_report_json(const FeatureReport& report, const std::vector<std::string>& kinds = {}, size_t limit = 8);
 const std::vector<std::string>& feature_kinds();
 // A mesh around a feature in world mm, grown by margin in every direction: its

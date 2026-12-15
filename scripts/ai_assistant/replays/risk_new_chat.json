@@ -1,0 +1,13 @@
+[
+  {"calls": [
+    {"name":"get_model_features","arguments":{"object_id":"$object"}}
+  ]},
+  {"calls": [
+    {"new_chat":true},
+    {"risk":"open"}
+  ]},
+  {"calls": [
+    {"risk":"confirm"},
+    {"name":"get_print_context","arguments":{"object_id":"$object"}}
+  ]}
+]

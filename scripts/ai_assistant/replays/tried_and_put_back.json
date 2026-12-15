@@ -85,7 +85,7 @@
                      0
                   ]
                },
-               "volume_id" : "70"
+               "volume_id" : "$part"
             },
             "name" : "propose_model_operation"
          },

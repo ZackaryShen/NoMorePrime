@@ -1,0 +1,72 @@
+[
+   {
+      "calls" : [
+         {
+            "arguments" : {},
+            "name" : "get_model_context"
+         },
+         {
+            "arguments" : {
+               "context_id" : "$model",
+               "object_id" : "$object",
+               "operation" : "add_primitive",
+               "parameters" : {
+                  "name" : "Rod",
+                  "shape" : "cylinder",
+                  "size_mm" : [ 4, 4, 200 ],
+                  "type" : "part"
+               },
+               "volume_id" : ""
+            },
+            "name" : "propose_model_operation"
+         },
+         {
+            "arguments" : {
+               "context_id" : "$model",
+               "object_id" : "$object",
+               "operation" : "boolean",
+               "parameters" : {
+                  "mode" : "difference",
+                  "other_volume_id" : "$last_part"
+               },
+               "volume_id" : "$part"
+            },
+            "name" : "propose_model_operation"
+         },
+         {
+            "arguments" : {
+               "context_id" : "$model",
+               "object_id" : "$object",
+               "operation" : "simplify",
+               "parameters" : {
+                  "reduction_percent" : 50
+               },
+               "volume_id" : "$part"
+            },
+            "name" : "propose_model_operation"
+         },
+         {
+            "arguments" : {
+               "context_id" : "$model",
+               "object_id" : "$object",
+               "operation" : "cut",
+               "parameters" : {
+                  "keep" : "both",
+                  "normal" : [ 0, 0, 1 ],
+                  "position_mm" : [ 0, 0, 10 ]
+               },
+               "volume_id" : ""
+            },
+            "name" : "propose_model_operation"
+         },
+         {
+            "arguments" : {},
+            "name" : "get_model_context"
+         },
+         {
+            "arguments" : {},
+            "name" : "slice_plate"
+         }
+      ]
+   }
+]
